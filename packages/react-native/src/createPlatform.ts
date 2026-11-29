@@ -5,6 +5,16 @@ import type {View} from 'react-native';
 const ORIGIN = {x: 0, y: 0};
 
 const isAndroid = RNPlatform.OS === 'android';
+// Since React Native 0.86, `measureInWindow` on Android edge-to-edge already
+// includes the status bar (facebook/react-native#56056), so adding
+// `StatusBar.currentHeight` on top counts it twice. Only apply the
+// adjustment on older versions, where `measureInWindow` excludes it
+// (see #2904 and #3107). When the version is unavailable, keep the old
+// behaviour as the safe default.
+const reactNativeVersion = RNPlatform.constants?.reactNativeVersion;
+const measureInWindowIncludesStatusBar =
+  reactNativeVersion != null &&
+  (reactNativeVersion.major > 0 || reactNativeVersion.minor >= 86);
 
 function isView(reference: View | VirtualElement): reference is View {
   return 'measure' in reference;
@@ -40,7 +50,10 @@ export const createPlatform = ({
               reference[method](
                 (x: number, y: number, width: number, height: number) => {
                   y =
-                    isAndroid && !sameScrollView && StatusBar.currentHeight
+                    isAndroid &&
+                    !sameScrollView &&
+                    !measureInWindowIncludesStatusBar &&
+                    StatusBar.currentHeight
                       ? y + StatusBar.currentHeight
                       : y;
                   const referenceRect = {
