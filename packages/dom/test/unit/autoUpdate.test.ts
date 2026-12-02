@@ -43,6 +43,42 @@ test('cleans up when animation frames and observers are unavailable', () => {
   }
 });
 
+test('stops measuring when the animation-frame update removes the floating element', () => {
+  vi.useFakeTimers({toFake: ['requestAnimationFrame', 'cancelAnimationFrame']});
+  const getRect = vi
+    .spyOn(reference, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 0, 100, 100));
+  const update = vi.fn();
+  let cleanup: (() => void) | undefined;
+
+  try {
+    cleanup = autoUpdate(reference, floating, update, {
+      animationFrame: true,
+      ancestorScroll: false,
+      ancestorResize: false,
+      elementResize: false,
+      layoutShift: false,
+    });
+    update.mockImplementation(() => {
+      floating.remove();
+      cleanup?.();
+    });
+
+    getRect.mockReturnValue(new DOMRect(10, 0, 100, 100));
+    vi.advanceTimersToNextFrame();
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(floating.isConnected).toBe(false);
+
+    getRect.mockClear();
+    vi.advanceTimersToNextFrame();
+    expect(getRect).not.toHaveBeenCalled();
+  } finally {
+    cleanup?.();
+    getRect.mockRestore();
+    vi.useRealTimers();
+  }
+});
+
 test('tolerates ResizeObserver mocks whose entries lack `contentRect`', () => {
   // Shaped like the mock in Radix's test setup: it calls back synchronously
   // on `observe` with an entry that has neither `target` nor `contentRect`.
