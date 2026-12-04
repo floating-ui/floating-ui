@@ -5,5 +5,7 @@ runs:
   steps:
     - run: pnpm run build
       shell: sh
+    - run: node --test packages/react/test/production/grid.test.mjs
+      shell: sh
     - run: pnpm run test
       shell: sh

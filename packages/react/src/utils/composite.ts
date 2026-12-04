@@ -241,11 +241,9 @@ export function createGridCellMap(
   let startIndex = 0;
   sizes.forEach(({width, height}, index) => {
     if (width > cols) {
-      if (__DEV__) {
-        throw new Error(
-          `[Floating UI]: Invalid grid - item width at index ${index} is greater than grid columns`,
-        );
-      }
+      throw new Error(
+        `[Floating UI]: Invalid grid - item width at index ${index} is greater than grid columns`,
+      );
     }
     let itemPlaced = false;
     if (dense) {
