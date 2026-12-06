@@ -101,8 +101,46 @@ export function isTopLayer(element: Element): boolean {
 
 const willChangeRe = /transform|translate|scale|rotate|perspective|filter/;
 const containRe = /paint|layout|strict|content/;
+const sizeContainerRe = /size/;
+// Layout containment skips elements with no box of their own (`contents`, `none`,
+// non-atomic inlines, internal table rows/groups/columns, and ruby).
+const noLayoutContainmentDisplayRe =
+  /^(?:none|contents|inline(?: list-item)?|table-(?:row|row-group|header-group|footer-group|column|column-group)|ruby(?:-[a-z-]+)?)$/;
 const isNotNone = (value: string) => !!value && value !== 'none';
 let isWebKitValue: boolean | undefined;
+let isSizeContainerContainingBlockValue: boolean | undefined;
+
+function isSizeContainerContainingBlock(
+  ownerDocument: Document | null,
+): boolean {
+  if (isSizeContainerContainingBlockValue == null) {
+    const doc =
+      ownerDocument || (typeof document !== 'undefined' ? document : null);
+    if (!doc || !doc.body) {
+      return false;
+    }
+
+    const container = doc.createElement('div');
+    const child = doc.createElement('div');
+    container.style.cssText =
+      'position:fixed;left:37px;top:37px;width:10px;height:10px;container-type:inline-size;visibility:hidden;pointer-events:none';
+    child.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px';
+    container.appendChild(child);
+    doc.body.appendChild(container);
+    try {
+      const containerRect = container.getBoundingClientRect();
+      const childRect = child.getBoundingClientRect();
+      isSizeContainerContainingBlockValue =
+        containerRect.width > 0 &&
+        Math.abs(childRect.left - containerRect.left) < 1 &&
+        Math.abs(childRect.top - containerRect.top) < 1;
+    } finally {
+      container.remove();
+    }
+  }
+
+  return isSizeContainerContainingBlockValue;
+}
 
 export function isContainingBlock(
   elementOrCss: Element | CSSStyleDeclaration,
@@ -121,7 +159,15 @@ export function isContainingBlock(
     isNotNone(css.perspective) ||
     (!isWebKit() && (isNotNone(css.backdropFilter) || isNotNone(css.filter))) ||
     willChangeRe.test(css.willChange || '') ||
-    containRe.test(css.contain || '')
+    containRe.test(css.contain || '') ||
+    (sizeContainerRe.test(
+      (css as CSSStyleDeclaration & {containerType?: string}).containerType ||
+        '',
+    ) &&
+      !noLayoutContainmentDisplayRe.test(css.display || '') &&
+      isSizeContainerContainingBlock(
+        isElement(elementOrCss) ? elementOrCss.ownerDocument : null,
+      ))
   );
 }
 
