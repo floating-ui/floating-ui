@@ -129,9 +129,11 @@ function isSizeContainerContainingBlock(
     doc.body.appendChild(container);
     try {
       const containerRect = container.getBoundingClientRect();
+      if (containerRect.width === 0) {
+        return false;
+      }
       const childRect = child.getBoundingClientRect();
       isSizeContainerContainingBlockValue =
-        containerRect.width > 0 &&
         Math.abs(childRect.left - containerRect.left) < 1 &&
         Math.abs(childRect.top - containerRect.top) < 1;
     } finally {

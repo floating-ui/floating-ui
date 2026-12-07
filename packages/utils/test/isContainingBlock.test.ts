@@ -167,6 +167,21 @@ test('returns false without layout (default jsdom zero-sized rects)', () => {
   ).toBe(false);
 });
 
+test('does not cache false when layout is temporarily unavailable (zero-width probe rect)', () => {
+  const el = mockElementWithStyle({
+    containerType: 'inline-size',
+    display: 'block',
+  });
+
+  expect(isContainingBlock(el)).toBe(false);
+
+  const rectSpy = mockProbeLayout(true);
+
+  expect(isContainingBlock(el)).toBe(true);
+  expect(isContainingBlock(el)).toBe(true);
+  expect(rectSpy).toHaveBeenCalledTimes(2);
+});
+
 test('does not cache false when document.body is temporarily missing', () => {
   mockProbeLayout(true);
   const originalBody = document.body;
