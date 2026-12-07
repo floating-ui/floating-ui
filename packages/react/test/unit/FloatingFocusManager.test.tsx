@@ -9,7 +9,7 @@ import {
   within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import {test} from 'vitest';
+import {test, vi} from 'vitest';
 import {cloneElement, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Context as ResponsiveContext} from 'react-responsive';
@@ -701,6 +701,39 @@ describe('iframe focus navigation', () => {
 });
 
 describe('modal', () => {
+  test.each([
+    {shift: false, start: 'three', wrapped: 'one'},
+    {shift: true, start: 'one', wrapped: 'three'},
+  ])(
+    'wraps focus before the next animation frame (shift: $shift)',
+    async ({shift, start, wrapped}) => {
+      render(<App />);
+
+      fireEvent.click(screen.getByTestId('reference'));
+      await act(async () => {});
+      screen.getByTestId(start).focus();
+
+      const tab = isJSDOM()
+        ? () => userEvent.tab({shift})
+        : () =>
+            import('vitest/browser').then(({userEvent}) =>
+              userEvent.keyboard(shift ? '{Shift>}{Tab}{/Shift}' : '{Tab}'),
+            );
+
+      // Keep the frame pending while both Tab presses are processed.
+      await vi.mocked(window.requestAnimationFrame).withImplementation(
+        () => 0,
+        async () => {
+          await tab();
+          expect.soft(screen.getByTestId(wrapped)).toHaveFocus();
+
+          await tab();
+          expect(screen.getByTestId('two')).toHaveFocus();
+        },
+      );
+    },
+  );
+
   test('true', async () => {
     render(<App modal={true} />);
 
