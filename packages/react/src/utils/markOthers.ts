@@ -17,7 +17,17 @@ function getCounterMap(control: 'inert' | 'aria-hidden' | null) {
   return counters.none;
 }
 
-let uncontrolledElementsSet = new WeakSet<Element>();
+let uncontrolledElements = {
+  inert: new WeakSet<Element>(),
+  'aria-hidden': new WeakSet<Element>(),
+  none: new WeakSet<Element>(),
+};
+
+function getUncontrolledSet(control: 'inert' | 'aria-hidden' | null) {
+  if (control === 'inert') return uncontrolledElements.inert;
+  if (control === 'aria-hidden') return uncontrolledElements['aria-hidden'];
+  return uncontrolledElements.none;
+}
 let markerMap: Record<string, WeakMap<Element, number>> = {};
 let lockCount = 0;
 
@@ -104,7 +114,7 @@ function applyAttributeToOthers(
         hiddenElements.push(node);
 
         if (counterValue === 1 && alreadyHidden) {
-          uncontrolledElementsSet.add(node);
+          getUncontrolledSet(controlAttribute).add(node);
         }
 
         if (markerValue === 1) {
@@ -134,10 +144,13 @@ function applyAttributeToOthers(
       markerCounter.set(element, markerValue);
 
       if (!counterValue) {
-        if (!uncontrolledElementsSet.has(element) && controlAttribute) {
+        if (
+          !getUncontrolledSet(controlAttribute).has(element) &&
+          controlAttribute
+        ) {
           element.removeAttribute(controlAttribute);
         }
-        uncontrolledElementsSet.delete(element);
+        getUncontrolledSet(controlAttribute).delete(element);
       }
 
       if (!markerValue) {
@@ -151,7 +164,11 @@ function applyAttributeToOthers(
       counters.inert = new WeakMap();
       counters['aria-hidden'] = new WeakMap();
       counters.none = new WeakMap();
-      uncontrolledElementsSet = new WeakSet();
+      uncontrolledElements = {
+        inert: new WeakSet(),
+        'aria-hidden': new WeakSet(),
+        none: new WeakSet(),
+      };
       markerMap = {};
     }
   };
