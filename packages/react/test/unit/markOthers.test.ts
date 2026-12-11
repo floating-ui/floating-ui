@@ -206,3 +206,25 @@ test('uses shadow root host as avoid element when parent chain includes anchor',
 
   expect(outside.getAttribute('aria-hidden')).toBe(null);
 });
+
+test('keeps pre-existing attributes when cleanups use different controls', () => {
+  const other = document.createElement('div');
+  other.setAttribute('aria-hidden', 'true');
+  other.setAttribute('inert', '');
+  document.body.appendChild(other);
+
+  const target = document.createElement('div');
+  document.body.appendChild(target);
+
+  const cleanupAria = markOthers([target], true);
+  const cleanupInert = markOthers([target], false, true);
+  const cleanupNone = markOthers([target]);
+
+  cleanupNone();
+  cleanupAria();
+  cleanupInert();
+
+  expect(other.getAttribute('aria-hidden')).toBe('true');
+  expect(other.getAttribute('inert')).toBe('');
+  expect(other.hasAttribute('data-floating-ui-inert')).toBe(false);
+});
