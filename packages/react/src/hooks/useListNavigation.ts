@@ -258,6 +258,7 @@ export function useListNavigation(
   props: UseListNavigationProps,
 ): ElementProps {
   const {open, onOpenChange, elements, floatingId} = context;
+  const hasOnNavigate = props.onNavigate != null;
   const {
     listRef,
     activeIndex,
@@ -466,10 +467,64 @@ export function useListNavigation(
 
         waitForListPopulated();
       }
-    } else if (!isIndexOutOfListBounds(listRef, activeIndex)) {
-      indexRef.current = activeIndex;
-      focusItem();
-      forceScrollIntoViewRef.current = false;
+    } else {
+      const isAwaitingSelectedIndex =
+        (!previousOpenRef.current || !previousMountedRef.current) &&
+        forceScrollIntoViewRef.current &&
+        selectedIndexRef.current != null &&
+        activeIndex !== selectedIndexRef.current &&
+        hasOnNavigate;
+
+      if (
+        !isAwaitingSelectedIndex &&
+        !isIndexOutOfListBounds(listRef, activeIndex) &&
+        (!forceScrollIntoViewRef.current ||
+          listRef.current[activeIndex] != null)
+      ) {
+        indexRef.current = activeIndex;
+        focusItem();
+        forceScrollIntoViewRef.current = false;
+      } else if (forceScrollIntoViewRef.current && activeIndex >= 0) {
+        let runs = 0;
+        let cancelled = false;
+        let frameId = -1;
+        const waitForItem = () => {
+          if (cancelled) return;
+          if (
+            isIndexOutOfListBounds(listRef, activeIndex) ||
+            listRef.current[activeIndex] == null
+          ) {
+            if (runs < 2) {
+              const shouldUseFrame = runs > 0;
+              runs++;
+              if (shouldUseFrame) {
+                frameId = requestAnimationFrame(waitForItem);
+              } else {
+                queueMicrotask(waitForItem);
+              }
+            } else {
+              forceScrollIntoViewRef.current = false;
+            }
+          } else {
+            indexRef.current = activeIndex;
+            focusItem();
+            forceScrollIntoViewRef.current = false;
+          }
+        };
+
+        if (isAwaitingSelectedIndex) {
+          queueMicrotask(waitForItem);
+        } else {
+          waitForItem();
+        }
+
+        return () => {
+          cancelled = true;
+          if (frameId !== -1) {
+            cancelAnimationFrame(frameId);
+          }
+        };
+      }
     }
   }, [
     enabled,
@@ -482,6 +537,7 @@ export function useListNavigation(
     orientation,
     rtl,
     onNavigate,
+    hasOnNavigate,
     focusItem,
     disabledIndicesRef,
   ]);
@@ -543,6 +599,7 @@ export function useListNavigation(
     if (!open) {
       keyRef.current = null;
       focusItemOnOpenRef.current = focusItemOnOpen;
+      forceScrollIntoViewRef.current = false;
     }
   }, [open, focusItemOnOpen]);
 

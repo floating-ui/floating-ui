@@ -472,6 +472,201 @@ describe('selectedIndex', () => {
     expect(scrollIntoView).toHaveBeenCalled();
     cleanup();
   });
+
+  test('scrollIntoView on first open when activeIndex and selectedIndex have initial values with FloatingList', async ({
+    onTestFinished,
+  }) => {
+    const scrolledItems: Array<string | null> = [];
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolledItems.push(this.textContent);
+    };
+    onTestFinished(() => {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    });
+
+    function Option({label}: {label: string}) {
+      const {ref} = useListItem();
+      return (
+        <button ref={ref} role="option">
+          {label}
+        </button>
+      );
+    }
+
+    function Select() {
+      const [open, setOpen] = useState(false);
+      const [activeIndex, setActiveIndex] = useState<number | null>(2);
+      const listRef = useRef<Array<HTMLElement | null>>([]);
+      const {refs, context} = useFloating({open, onOpenChange: setOpen});
+      const {getReferenceProps, getFloatingProps} = useInteractions([
+        useClick(context),
+        useListNavigation(context, {
+          listRef,
+          activeIndex,
+          selectedIndex: 2,
+          onNavigate: setActiveIndex,
+        }),
+      ]);
+
+      return (
+        <>
+          <button ref={refs.setReference} {...getReferenceProps()}>
+            Open
+          </button>
+          {open && (
+            <div ref={refs.setFloating} {...getFloatingProps()}>
+              <FloatingList elementsRef={listRef}>
+                {['one', 'two', 'three', 'four'].map((label) => (
+                  <Option key={label} label={label} />
+                ))}
+              </FloatingList>
+            </div>
+          )}
+        </>
+      );
+    }
+
+    render(<Select />);
+
+    fireEvent.click(screen.getByRole('button', {name: 'Open'}));
+    await act(async () => {});
+    expect(scrolledItems).toEqual(['three']);
+    expect(screen.getAllByRole('option')[2]).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', {name: 'Open'}));
+    await act(async () => {});
+    fireEvent.click(screen.getByRole('button', {name: 'Open'}));
+    await act(async () => {});
+    expect(scrolledItems).toEqual(['three', 'three']);
+    expect(screen.getAllByRole('option')[2]).toHaveFocus();
+    cleanup();
+  });
+
+  test('scrollIntoView targets selectedIndex on first open when initial activeIndex differs', async ({
+    onTestFinished,
+  }) => {
+    const scrolledItems: Array<string | null> = [];
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolledItems.push(this.textContent);
+    };
+    onTestFinished(() => {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    });
+
+    function Select() {
+      const [open, setOpen] = useState(false);
+      const [activeIndex, setActiveIndex] = useState<number | null>(0);
+      const listRef = useRef<Array<HTMLElement | null>>([]);
+      const {refs, context} = useFloating({open, onOpenChange: setOpen});
+      const {getReferenceProps, getFloatingProps, getItemProps} =
+        useInteractions([
+          useClick(context),
+          useListNavigation(context, {
+            listRef,
+            activeIndex,
+            selectedIndex: 2,
+            onNavigate: setActiveIndex,
+          }),
+        ]);
+
+      return (
+        <>
+          <button ref={refs.setReference} {...getReferenceProps()}>
+            Open
+          </button>
+          {open && (
+            <div ref={refs.setFloating} {...getFloatingProps()}>
+              {['one', 'two', 'three', 'four'].map((label, index) => (
+                <div
+                  key={label}
+                  role="option"
+                  tabIndex={-1}
+                  {...getItemProps({
+                    ref(node: HTMLElement | null) {
+                      listRef.current[index] = node;
+                    },
+                  })}
+                >
+                  {label}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      );
+    }
+
+    render(<Select />);
+    fireEvent.click(screen.getByRole('button', {name: 'Open'}));
+    await act(async () => {});
+    expect(scrolledItems).toEqual(['three']);
+    expect(screen.getAllByRole('option')[2]).toHaveFocus();
+    cleanup();
+  });
+
+  test('falls back to controlled activeIndex when onNavigate keeps it unchanged', async ({
+    onTestFinished,
+  }) => {
+    const scrolledItems: Array<string | null> = [];
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolledItems.push(this.textContent);
+    };
+    onTestFinished(() => {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    });
+
+    function Select() {
+      const [open, setOpen] = useState(false);
+      const listRef = useRef<Array<HTMLElement | null>>([]);
+      const {refs, context} = useFloating({open, onOpenChange: setOpen});
+      const {getReferenceProps, getFloatingProps, getItemProps} =
+        useInteractions([
+          useClick(context),
+          useListNavigation(context, {
+            listRef,
+            activeIndex: 0,
+            selectedIndex: 2,
+            onNavigate: () => {},
+          }),
+        ]);
+
+      return (
+        <>
+          <button ref={refs.setReference} {...getReferenceProps()}>
+            Open
+          </button>
+          {open && (
+            <div ref={refs.setFloating} {...getFloatingProps()}>
+              {['one', 'two', 'three', 'four'].map((label, index) => (
+                <div
+                  key={label}
+                  role="option"
+                  tabIndex={-1}
+                  {...getItemProps({
+                    ref(node: HTMLElement | null) {
+                      listRef.current[index] = node;
+                    },
+                  })}
+                >
+                  {label}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      );
+    }
+
+    render(<Select />);
+    fireEvent.click(screen.getByRole('button', {name: 'Open'}));
+    await act(async () => {});
+    expect(scrolledItems).toEqual(['one']);
+    expect(screen.getAllByRole('option')[0]).toHaveFocus();
+    cleanup();
+  });
 });
 
 describe('allowEscape + virtual', () => {
