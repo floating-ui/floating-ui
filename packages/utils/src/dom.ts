@@ -228,7 +228,10 @@ export function getOverflowAncestors(
     return list.concat(
       win,
       win.visualViewport || [],
-      isOverflowElement(scrollableAncestor) ? scrollableAncestor : [],
+      // A template content document has neither a body nor a document element.
+      scrollableAncestor && isOverflowElement(scrollableAncestor)
+        ? scrollableAncestor
+        : [],
       frameElement && traverseIframes ? getOverflowAncestors(frameElement) : [],
     );
   } else {
