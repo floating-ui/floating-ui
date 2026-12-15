@@ -2441,8 +2441,10 @@ describe('closeOnFocusOut', () => {
   describe('with FloatingPortal', () => {
     function CloseOnFocusOut({
       closeOnFocusOut = true,
+      preserveTabOrder,
     }: {
       closeOnFocusOut?: boolean;
+      preserveTabOrder?: boolean;
     }) {
       const [isOpen, setIsOpen] = useState(false);
 
@@ -2459,7 +2461,7 @@ describe('closeOnFocusOut', () => {
             onClick={() => setIsOpen(true)}
           />
           {isOpen && (
-            <FloatingPortal>
+            <FloatingPortal preserveTabOrder={preserveTabOrder}>
               <FloatingFocusManager
                 context={context}
                 modal={false}
@@ -2494,6 +2496,25 @@ describe('closeOnFocusOut', () => {
       await userEvent.tab();
 
       expect(screen.getByTestId('floating')).toBeInTheDocument();
+    });
+
+    it('follows DOM order when preserveTabOrder is disabled', async () => {
+      render(
+        <CloseOnFocusOut closeOnFocusOut={false} preserveTabOrder={false} />,
+      );
+
+      await userEvent.click(screen.getByTestId('reference'));
+      await act(async () => {});
+
+      render(<button>after portal</button>);
+      await userEvent.tab({shift: true});
+      expect(screen.getByText('outside')).toHaveFocus();
+      await userEvent.tab();
+      expect(screen.getByText('inside')).toHaveFocus();
+      await userEvent.tab();
+      expect(screen.getByText('after portal')).toHaveFocus();
+      await userEvent.tab({shift: true});
+      expect(screen.getByText('inside')).toHaveFocus();
     });
   });
 

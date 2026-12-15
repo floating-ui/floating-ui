@@ -805,7 +805,7 @@ export function FloatingFocusManager(
     !disabled &&
     guards &&
     (modal ? !isUntrappedTypeableCombobox : true) &&
-    (isInsidePortal || modal);
+    (portalContext?.preserveTabOrder || modal);
 
   return (
     <>
