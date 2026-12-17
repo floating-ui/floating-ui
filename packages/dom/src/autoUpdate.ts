@@ -267,6 +267,7 @@ export function autoUpdate(
 
   let frameId: number;
   let prevRefRect: ClientRectObject | null = null;
+  let animationFrameStopped = false;
 
   if (animationFrame) {
     frameLoop();
@@ -280,7 +281,9 @@ export function autoUpdate(
     }
 
     prevRefRect = nextRefRect;
-    frameId = requestAnimationFrame(frameLoop);
+    if (!animationFrameStopped) {
+      frameId = requestAnimationFrame(frameLoop);
+    }
   }
 
   update();
@@ -296,6 +299,7 @@ export function autoUpdate(
     resizeObserver = null;
 
     if (animationFrame) {
+      animationFrameStopped = true;
       cancelAnimationFrame(frameId);
     }
   };
