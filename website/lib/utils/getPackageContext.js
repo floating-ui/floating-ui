@@ -7,7 +7,7 @@ export function getPackageContext(path) {
     path.includes('hooks') ||
     path.includes('inner')
   ) {
-    return 'react';
+    return 'react-dom';
   } else if (path.includes('vue')) {
     return 'vue';
   } else if (path.includes('react-native')) {
