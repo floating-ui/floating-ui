@@ -417,6 +417,62 @@ describe.runIf(inBrowser)('elementResize', () => {
     cleanup();
   });
 
+  test('keeps the reference extra pass when a locked second observer still delivers', async () => {
+    // Firefox does not drop entries already queued for the second observer when
+    // the first callback calls unobserve(). Model that interleaving with a
+    // manual observer: the locked duplicate callback must not consume
+    // `reobserveAfterReferenceResize`, or the post-reference extra pass is lost.
+    const instances: ManualResizeObserver[] = [];
+    class ManualResizeObserver {
+      cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+        instances.push(this);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      deliver(entries: ResizeObserverEntry[]) {
+        this.cb(entries, this as unknown as ResizeObserver);
+      }
+    }
+    vi.stubGlobal('ResizeObserver', ManualResizeObserver);
+
+    const entry = (target: Element, size: number) =>
+      ({
+        target,
+        contentRect: {width: size, height: size},
+        borderBoxSize: [{inlineSize: size, blockSize: size}],
+      }) as unknown as ResizeObserverEntry;
+
+    try {
+      const update = vi.fn();
+      const cleanup = autoUpdate(reference, floating, update, {
+        ancestorScroll: false,
+        ancestorResize: false,
+        layoutShift: false,
+      });
+
+      // Content observer wins the frame: reference change sets the extra flag.
+      instances[0].deliver([entry(reference, 160)]);
+      // Border observer still delivers a queued reference+floating batch (FF).
+      instances[1].deliver([entry(reference, 160), entry(floating, 50)]);
+
+      await nextFrames(3); // flush the lock reset and the reobserve rAF
+
+      // Reobserved floating reports the same size; only the preserved flag forces
+      // the extra correction.
+      const beforeExtra = update.mock.calls.length;
+      instances[0].deliver([entry(floating, 50)]);
+
+      expect(update.mock.calls.length).toBeGreaterThan(beforeExtra);
+
+      cleanup();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test('does not update while neither element resizes', async () => {
     const update = computeWith([
       size({

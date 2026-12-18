@@ -241,9 +241,11 @@ export function autoUpdate(
 
         // Keep one extra pass after the reference resizes (including the
         // initial observation): styles applied after positioning, such as
-        // placement-dependent padding or transitions, can depend on it.
+        // placement-dependent padding or transitions, can depend on it. Read
+        // only here; the flag is consumed by the one callback that wins the
+        // coalescing lock below, so a locked second observer (Firefox still
+        // delivers entries queued before `unobserve`) cannot clear it early.
         if (reobserveAfterReferenceResize) {
-          reobserveAfterReferenceResize = false;
           changed = true;
         }
 
@@ -276,6 +278,11 @@ export function autoUpdate(
       if (!changed || resizeBatchLocked) {
         return;
       }
+
+      // This is the single authoritative callback for the frame; consume the
+      // pending extra-pass flag here rather than inside `forEach`, where a
+      // locked duplicate callback could consume it first.
+      reobserveAfterReferenceResize = false;
 
       resizeBatchLocked = true;
       cancelAnimationFrame(coalesceFrame);
