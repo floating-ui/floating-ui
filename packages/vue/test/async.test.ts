@@ -115,14 +115,14 @@ describe('async positioning', () => {
     expect(s.snapshot()).toEqual(latest);
   });
 
-  test('ignores an older manual update even while the latest is pending', async () => {
+  test('applies an older valid manual update while the latest is pending', async () => {
     const s = setup();
     await s.started(1);
     s.api.update();
     await s.started(2);
-    const initial = s.snapshot();
+    // Same-generation A can progress while B is pending (maintainer #3541).
     await s.finish(0);
-    expect(s.snapshot()).toEqual(initial);
+    expect(s.snapshot()).toMatchObject({x: 1, y: 2, isPositioned: true});
     await s.finish(1);
     expect(s.api.x.value).toBe(2);
     expect(s.api.isPositioned.value).toBe(true);
@@ -242,5 +242,91 @@ describe('async positioning', () => {
     await flush();
     expect(s.snapshot()).toEqual(initial);
     await s.started(1);
+  });
+  test('never applies A after same-generation B has already applied', async () => {
+    const s = setup();
+    await s.started(1);
+    s.api.update();
+    await s.started(2);
+    await s.finish(1);
+    const latest = s.snapshot();
+    expect(latest.x).toBe(2);
+    await s.finish(0);
+    expect(s.snapshot()).toEqual(latest);
+  });
+
+  test.each(['reference', 'floating'] as const)(
+    'invalidates a %s roundtrip and accepts later updates after clear/reattach',
+    async (element) => {
+      const s = setup();
+      await s.started(1);
+      const original = s[element].value;
+      s[element].value = document.createElement('div');
+      s[element].value = original;
+      await s.started(3);
+      const initial = s.snapshot();
+      await s.finish(0);
+      expect(s.snapshot()).toEqual(initial);
+      s[element].value = null;
+      s.api.update();
+      await s.started(3);
+      s[element].value = original;
+      await s.started(4);
+      await s.finish(3);
+      const latest = s.snapshot();
+      expect(latest.x).toBe(4);
+      await s.finish(2);
+      await s.finish(1);
+      expect(s.snapshot()).toEqual(latest);
+    },
+  );
+
+  test('obsolete generation completions cannot replace the last accepted geometry order', async () => {
+    const placement = ref<Placement>('bottom');
+    const s = setup({placement});
+    await s.started(1);
+    placement.value = 'top';
+    placement.value = 'bottom';
+    await s.started(3);
+    s.api.update();
+    await s.started(4);
+    await s.finish(2);
+    expect(s.api.x.value).toBe(3);
+    await s.finish(0);
+    await s.finish(1);
+    expect(s.api.x.value).toBe(3);
+    await s.finish(3);
+    expect(s.api.x.value).toBe(4);
+  });
+
+  test('an internal middleware placement reset is still an accepted result', async () => {
+    const scope = effectScope();
+    scopes.push(scope);
+    let reset = false;
+    const api = scope.run(() =>
+      useFloating(
+        shallowRef(document.createElement('div')),
+        shallowRef(document.createElement('div')),
+        {
+          middleware: [
+            {
+              name: 'reset',
+              async fn() {
+                await Promise.resolve();
+                if (!reset) {
+                  reset = true;
+                  return {reset: {placement: 'top'}};
+                }
+                return {x: 42, data: {reset}};
+              },
+            },
+          ],
+        },
+      ),
+    )!;
+    await waitFor(() => expect(api.isPositioned.value).toBe(true));
+    expect(api.placement.value).toBe('top');
+    expect(api.x.value).toBe(42);
+    expect(api.middlewareData.value).toEqual({reset: {reset: true}});
   });
 });
