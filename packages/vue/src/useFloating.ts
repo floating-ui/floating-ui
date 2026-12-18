@@ -1,6 +1,6 @@
 import type {
+  ComputePositionReturn,
   FloatingElement,
-  MiddlewareData,
   ReferenceElement,
 } from '@floating-ui/dom';
 import {computePosition} from '@floating-ui/dom';
@@ -10,8 +10,8 @@ import {
   getCurrentScope,
   onScopeDispose,
   ref,
-  shallowReadonly,
-  shallowRef,
+  shallowReactive,
+  toRef,
   toValue,
   watch,
 } from 'vue';
@@ -49,11 +49,28 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
   const transformOption = computed(() => toValue(options.transform) ?? true);
   const referenceElement = computed(() => unwrapElement(reference.value));
   const floatingElement = computed(() => unwrapElement(floating.value));
-  const x = ref(0);
-  const y = ref(0);
-  const strategy = ref(strategyOption.value);
-  const placement = ref(placementOption.value);
-  const middlewareData = shallowRef<MiddlewareData>({});
+
+  let position: ComputePositionReturn = {
+    x: 0,
+    y: 0,
+    strategy: strategyOption.value,
+    placement: placementOption.value,
+    middlewareData: {},
+  };
+  const fields = shallowReactive(position);
+
+  function positionRef<K extends keyof ComputePositionReturn>(key: K) {
+    return toRef(() => {
+      // Track this field alone. Subscribing to every result can cause a loop
+      // when middleware depends on an unchanged field such as placement.
+      void fields[key];
+      return position[key];
+    });
+  }
+
+  const x = positionRef('x');
+  const y = positionRef('y');
+  const strategy = positionRef('strategy');
   const isPositioned = ref(false);
   const floatingStyles = computed(() => {
     const initialStyles = {
@@ -108,30 +125,24 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
       middleware: middlewareOption.value,
       placement: placementOption.value,
       strategy: strategyOption.value,
-    }).then((position) => {
+    }).then((result) => {
       // Starting another geometry update must not starve valid completions.
       // Only a changed configuration/lifecycle or a newer applied result
       // makes this result obsolete.
-      if (disposed || currentGeneration !== generation || id <= lastAppliedId) {
+      if (currentGeneration !== generation || id <= lastAppliedId) {
         return;
       }
       lastAppliedId = id;
 
-      // Each public ref can synchronously notify consumers that invalidate
-      // this computation. Stop before writing any more of the obsolete result.
-      const isCurrent = () =>
-        !disposed && currentGeneration === generation && id === lastAppliedId;
+      // Publish the whole position before notifying synchronous watchers.
+      position = result;
+      Object.assign(fields, result);
 
-      x.value = position.x;
-      if (!isCurrent()) return;
-      y.value = position.y;
-      if (!isCurrent()) return;
-      strategy.value = position.strategy;
-      if (!isCurrent()) return;
-      placement.value = position.placement;
-      if (!isCurrent()) return;
-      middlewareData.value = position.middlewareData;
-      if (!isCurrent()) return;
+      // A watcher may have invalidated the result or disposed the scope.
+      if (currentGeneration !== generation) {
+        return;
+      }
+
       /**
        * The floating element's position may be recomputed while it's closed
        * but still mounted (such as when transitioning out). To ensure
@@ -208,12 +219,12 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
   });
 
   return {
-    x: shallowReadonly(x),
-    y: shallowReadonly(y),
-    strategy: shallowReadonly(strategy),
-    placement: shallowReadonly(placement),
-    middlewareData: shallowReadonly(middlewareData),
-    isPositioned: shallowReadonly(isPositioned),
+    x,
+    y,
+    strategy,
+    placement: positionRef('placement'),
+    middlewareData: positionRef('middlewareData'),
+    isPositioned: toRef(() => isPositioned.value),
     floatingStyles,
     update,
   };

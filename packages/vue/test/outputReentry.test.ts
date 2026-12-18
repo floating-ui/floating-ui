@@ -16,7 +16,7 @@ const actions = [
 test.each(
   outputs.flatMap((output) => actions.map((action) => ({output, action}))),
 )(
-  'synchronous $output consumer: $action stops subsequent obsolete writes',
+  'synchronous $output watcher sees a complete position on $action',
   async ({output, action}) => {
     const owner = effectScope();
     const consumer = effectScope();
@@ -51,7 +51,7 @@ test.each(
       middlewareData: api.middlewareData.value,
       isPositioned: api.isPositioned.value,
     });
-    let calls = 0;
+    const observed: ReturnType<typeof snapshot>[] = [];
     try {
       // Ensure every output really changes, including strategy and placement.
       strategy.value = 'fixed';
@@ -60,11 +60,20 @@ test.each(
       floating.value = document.createElement('div');
       for (let i = 0; i < 40 && !pending.length; i++) await flush();
       expect(pending).toHaveLength(1);
+      // Prime every output so the watcher would catch a cached, stale value.
+      expect(snapshot()).toEqual({
+        x: 0,
+        y: 0,
+        strategy: 'absolute',
+        placement: 'bottom',
+        middlewareData: {},
+        isPositioned: false,
+      });
       consumer.run(() =>
         watch(
           api[output],
           () => {
-            calls++;
+            observed.push(snapshot());
             if (action === 'update') api.update();
             if (action === 'close') open.value = false;
             if (action === 'stop') owner.stop();
@@ -77,38 +86,20 @@ test.each(
       );
       pending[0]();
       await flush();
-      // Inspect before draining the new generation so it cannot hide stale writes.
-      const observed = snapshot();
-      console.log('OUTPUT_REENTRY', output, action, JSON.stringify(observed));
-      expect(calls).toBe(1);
-      const initial = {
-        x: 0,
-        y: 0,
-        strategy: 'absolute',
-        placement: 'bottom',
-        middlewareData: {},
-        isPositioned: false,
-      };
-      const complete = {
+      const position = {
         x: 100,
         y: 200,
         strategy: 'fixed',
         placement: 'top',
         middlewareData: {defer: {index: 0}},
-        isPositioned: true,
+        isPositioned: false,
       };
-      const expected =
-        action === 'none' || action === 'update'
-          ? complete
-          : Object.fromEntries(
-              Object.entries(initial).map(([key, value], index) => [
-                key,
-                index <= outputs.indexOf(output)
-                  ? complete[key as keyof typeof complete]
-                  : value,
-              ]),
-            );
-      expect(observed).toEqual(expected);
+      expect(observed).toEqual([position]);
+      // A watcher may invalidate the result before isPositioned can be set.
+      expect(snapshot()).toEqual({
+        ...position,
+        isPositioned: action === 'none' || action === 'update',
+      });
     } finally {
       consumer.stop();
       owner.stop();

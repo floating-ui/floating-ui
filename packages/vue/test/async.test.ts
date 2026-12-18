@@ -1,6 +1,6 @@
 import {waitFor} from '@testing-library/vue';
 import {afterEach} from 'vitest';
-import {effectScope, ref, shallowRef} from 'vue';
+import {effectScope, ref, shallowRef, watch, watchEffect} from 'vue';
 
 import {useFloating} from '../src';
 import type {
@@ -97,6 +97,55 @@ describe('async positioning', () => {
     await s.started(2);
     await s.finish(1);
     expect(s.api.x.value).toBe(2);
+  });
+
+  test('keeps both coordinates in sync when a watcher changes placement', async () => {
+    const placement = ref<Placement>('bottom');
+    const s = setup({placement});
+    await s.started(1);
+    await s.finish(0);
+    expect(s.api.floatingStyles.value.transform).toBe('translate(1px, 2px)');
+
+    s.scope.run(() =>
+      watch(
+        s.api.x,
+        () => {
+          placement.value = 'right';
+        },
+        {flush: 'sync', once: true},
+      ),
+    );
+    s.api.update();
+    await s.started(2);
+    await s.finish(1);
+    await s.started(3);
+    expect(s.api.isPositioned.value).toBe(true);
+    expect(s.api.floatingStyles.value.transform).toBe('translate(2px, 4px)');
+    expect(s.api.middlewareData.value).toEqual({async: {value: 2}});
+
+    await s.finish(2);
+    expect(s.api.placement.value).toBe('right');
+    expect(s.api.floatingStyles.value.transform).toBe('translate(3px, 6px)');
+  });
+
+  test('only notifies placement effects when placement changes', async () => {
+    const placement = ref<Placement>('bottom');
+    const s = setup({placement});
+    const seen: Placement[] = [];
+    s.scope.run(() =>
+      watchEffect(() => {
+        seen.push(s.api.placement.value);
+      }),
+    );
+
+    await s.started(1);
+    await s.finish(0);
+    expect(seen).toEqual(['bottom']);
+
+    placement.value = 'right';
+    await s.started(2);
+    await s.finish(1);
+    expect(seen).toEqual(['bottom', 'right']);
   });
 
   test('keeps the latest placement, strategy, coordinates and middleware data', async () => {
