@@ -100,7 +100,7 @@ export function isTopLayer(element: Element): boolean {
 }
 
 const willChangeRe =
-  /(^|[,\s])(transform|translate|scale|rotate|perspective|filter|backdrop-filter)($|[,\s])/;
+  /(^|[,\s])(transform|-webkit-transform|translate|scale|rotate|perspective|filter|backdrop-filter)($|[,\s])/;
 const containRe = /paint|layout|strict|content/;
 const isNotNone = (value: string) => !!value && value !== 'none';
 let isWebKitValue: boolean | undefined;
