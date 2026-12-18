@@ -2,4 +2,4 @@
 '@floating-ui/dom': patch
 ---
 
-fix(autoUpdate): observe the border box so a padding or border change on either element triggers an update. The position is measured with `getBoundingClientRect`, which is the border box, but the observer was left on its default content box and missed the change
+fix(autoUpdate): observe both the content and border boxes so padding or border changes trigger an update in either `box-sizing` mode. A single box missed changes confined to the other one; the two observers are coalesced so a resize still updates once.
