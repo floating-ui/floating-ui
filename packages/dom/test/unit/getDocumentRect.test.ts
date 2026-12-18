@@ -40,3 +40,34 @@ test.runIf(windowConfigurable).each([
     ).toEqual({width: 1000, height: 900, x, y: -75});
   },
 );
+
+test.runIf(typeof IntersectionObserver === 'function')(
+  'uses the viewport when a scrolled document has no body',
+  async () => {
+    const frame = document.createElement('iframe');
+    frame.style.height = '200px';
+    document.body.append(frame);
+    try {
+      const doc = frame.contentDocument!;
+      doc.open();
+      doc.write('<!doctype html><body></body>');
+      doc.close();
+      doc.body.remove();
+      doc.documentElement.style.cssText = 'overflow:auto;height:1200px';
+      const element = doc.createElement('div');
+      element.style.cssText = 'width:100px;height:40px;margin-top:540px';
+      doc.documentElement.append(element);
+      doc.documentElement.scrollTop = 500;
+      expect(element.getBoundingClientRect().top).toBe(40);
+
+      const getClip = (boundary: 'clippingAncestors' | []) =>
+        platform.getClippingRect.call(
+          {...platform, _c: new Map()},
+          {element, boundary, rootBoundary: 'viewport', strategy: 'absolute'},
+        );
+      expect(await getClip('clippingAncestors')).toEqual(await getClip([]));
+    } finally {
+      frame.remove();
+    }
+  },
+);

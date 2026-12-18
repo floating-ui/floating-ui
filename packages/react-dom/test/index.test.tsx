@@ -265,6 +265,65 @@ describe('whileElementsMounted', () => {
     cleanup();
   });
 
+  test('only computes once when the arrow and popup mount together', async () => {
+    const apply = vi.fn();
+
+    function App({placement}: {placement: Placement}) {
+      const [arrowEl, setArrowEl] = React.useState<HTMLDivElement | null>(null);
+      const {refs} = useFloating({
+        placement,
+        middleware: [arrow({element: arrowEl}), size({apply})],
+      });
+      return (
+        <>
+          <button ref={refs.setReference} />
+          <div ref={refs.setFloating}>
+            <div ref={setArrowEl} />
+          </div>
+        </>
+      );
+    }
+
+    const {rerender} = render(<App placement="bottom" />);
+    await act(async () => {});
+    expect(apply).toHaveBeenCalledTimes(1);
+
+    rerender(<App placement="top" />);
+    await act(async () => {});
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(apply.mock.lastCall?.[0].placement).toBe('top');
+  });
+
+  test('computes once per setup with external elements in StrictMode', async () => {
+    const elements = {
+      reference: document.createElement('button'),
+      floating: document.createElement('div'),
+    };
+    const apply = vi.fn();
+    const setup = vi.fn((_reference, _floating, update: () => void) => {
+      update();
+      return () => {};
+    });
+
+    function App() {
+      useFloating({
+        elements,
+        middleware: [size({apply})],
+        whileElementsMounted: setup,
+      });
+      return null;
+    }
+
+    render(
+      <React.StrictMode>
+        <App />
+      </React.StrictMode>,
+    );
+    await act(async () => {});
+    expect(setup).toHaveBeenCalled();
+    expect(apply).toHaveBeenCalledTimes(setup.mock.calls.length);
+  });
+
   test('is not called again when the placement or middleware change', async () => {
     const spy = vi.fn((_reference, _floating, update: () => void) => {
       update();
