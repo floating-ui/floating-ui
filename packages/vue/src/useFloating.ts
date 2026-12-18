@@ -64,9 +64,9 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
     // A bare getter ref throws when assigned to in strict mode.
     return shallowReadonly(
       toRef(() => {
-        // Track this field alone. Subscribing to every result can cause a loop
-        // when middleware depends on an unchanged field such as placement.
-        void fields[key];
+        // Track only this field to avoid loops when middleware reads placement.
+        // Reflect.get keeps minifiers from dropping the reactive read.
+        Reflect.get(fields, key);
         return position[key];
       }),
     );
@@ -140,7 +140,13 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
 
       // Publish the whole position before notifying synchronous watchers.
       position = result;
-      Object.assign(fields, result);
+
+      // Invalidate floatingStyles before a placement watcher can read it.
+      fields.x = result.x;
+      fields.y = result.y;
+      fields.strategy = result.strategy;
+      fields.placement = result.placement;
+      fields.middlewareData = result.middlewareData;
 
       // A watcher may have invalidated the result or disposed the scope.
       if (currentGeneration !== generation) {

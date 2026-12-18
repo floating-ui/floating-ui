@@ -50,18 +50,6 @@ test.each(['none', 'close', 'placement', 'stop', 'replace'] as const)(
       );
       pending[0]();
       await flush();
-      console.log(
-        'SYNC_REENTRY',
-        action,
-        JSON.stringify({
-          open: open.value,
-          x: api.x.value,
-          y: api.y.value,
-          data: api.middlewareData.value,
-          isPositioned: api.isPositioned.value,
-          requests: pending.length,
-        }),
-      );
       const positioned = api.isPositioned.value;
       for (let i = 1; i < pending.length; i++) pending[i]();
       await flush();

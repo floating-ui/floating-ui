@@ -132,3 +132,37 @@ test('assigning to a returned ref is ignored instead of throwing', () => {
 
   warn.mockRestore();
 });
+
+test('a sync placement watcher sees the new strategy at unchanged coordinates', async () => {
+  const owner = effectScope();
+  const strategy = ref<'absolute' | 'fixed'>('absolute');
+  const placement = ref<'bottom-start' | 'bottom-end'>('bottom-start');
+  try {
+    const api = owner.run(() =>
+      useFloating(
+        shallowRef(document.createElement('button')),
+        shallowRef(document.createElement('div')),
+        {placement, strategy},
+      ),
+    )!;
+    await flush();
+    expect(api.floatingStyles.value.position).toBe('absolute');
+
+    const seen: string[] = [];
+    owner.run(() =>
+      watch(
+        api.placement,
+        () => {
+          seen.push(api.floatingStyles.value.position);
+        },
+        {flush: 'sync'},
+      ),
+    );
+    strategy.value = 'fixed';
+    placement.value = 'bottom-end';
+    await flush();
+    expect(seen).toEqual(['fixed']);
+  } finally {
+    owner.stop();
+  }
+});

@@ -67,12 +67,10 @@ test.each([false, true])(
         left += 4;
         await start();
       }
-      console.log('MOVING_RECT_TRACE', JSON.stringify(traces));
       for (let i = 6; i < gates.length; i++) {
         gates[i]();
         await flush();
       }
-      console.log('AFTER_STOP', api.x.value, api.middlewareData.value);
       expect(api.x.value).toBe(148);
       expect(traces).toEqual(
         Array.from({length: 5}, (_, i) => ({

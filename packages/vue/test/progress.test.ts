@@ -96,7 +96,6 @@ test('same-config in-order overlapping updates must progress during movement', a
     s.api.update();
     await s.started(i + 3);
   }
-  console.log('IN_ORDER_TRACE', JSON.stringify(trace));
   // Drain before assertions so no compute is abandoned.
   for (let i = 5; i < s.pending.length; i++) await s.finish(i);
   expect(trace).toEqual(
