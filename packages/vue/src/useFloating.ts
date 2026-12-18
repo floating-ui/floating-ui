@@ -117,11 +117,21 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
       }
       lastAppliedId = id;
 
+      // Each public ref can synchronously notify consumers that invalidate
+      // this computation. Stop before writing any more of the obsolete result.
+      const isCurrent = () =>
+        !disposed && currentGeneration === generation && id === lastAppliedId;
+
       x.value = position.x;
+      if (!isCurrent()) return;
       y.value = position.y;
+      if (!isCurrent()) return;
       strategy.value = position.strategy;
+      if (!isCurrent()) return;
       placement.value = position.placement;
+      if (!isCurrent()) return;
       middlewareData.value = position.middlewareData;
+      if (!isCurrent()) return;
       /**
        * The floating element's position may be recomputed while it's closed
        * but still mounted (such as when transitioning out). To ensure
