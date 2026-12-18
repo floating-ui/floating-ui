@@ -1,6 +1,6 @@
 import type {
-  ComputePositionReturn,
   FloatingElement,
+  MiddlewareData,
   ReferenceElement,
 } from '@floating-ui/dom';
 import {computePosition} from '@floating-ui/dom';
@@ -10,9 +10,8 @@ import {
   getCurrentScope,
   onScopeDispose,
   ref,
-  shallowReactive,
   shallowReadonly,
-  toRef,
+  shallowRef,
   toValue,
   watch,
 } from 'vue';
@@ -50,31 +49,11 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
   const transformOption = computed(() => toValue(options.transform) ?? true);
   const referenceElement = computed(() => unwrapElement(reference.value));
   const floatingElement = computed(() => unwrapElement(floating.value));
-
-  let position: ComputePositionReturn = {
-    x: 0,
-    y: 0,
-    strategy: strategyOption.value,
-    placement: placementOption.value,
-    middlewareData: {},
-  };
-  const fields = shallowReactive(position);
-
-  function positionRef<K extends keyof ComputePositionReturn>(key: K) {
-    // A bare getter ref throws when assigned to in strict mode.
-    return shallowReadonly(
-      toRef(() => {
-        // Track only this field to avoid loops when middleware reads placement.
-        // Reflect.get keeps minifiers from dropping the reactive read.
-        Reflect.get(fields, key);
-        return position[key];
-      }),
-    );
-  }
-
-  const x = positionRef('x');
-  const y = positionRef('y');
-  const strategy = positionRef('strategy');
+  const x = ref(0);
+  const y = ref(0);
+  const strategy = ref(strategyOption.value);
+  const placement = ref(placementOption.value);
+  const middlewareData = shallowRef<MiddlewareData>({});
   const isPositioned = ref(false);
   const floatingStyles = computed(() => {
     const initialStyles = {
@@ -129,26 +108,23 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
       middleware: middlewareOption.value,
       placement: placementOption.value,
       strategy: strategyOption.value,
-    }).then((result) => {
-      // Starting another geometry update must not starve valid completions.
-      // Only a changed configuration/lifecycle or a newer applied result
-      // makes this result obsolete.
+    }).then((position) => {
+      // Starting another update must not starve valid completions. Only a
+      // changed configuration or lifecycle, or a newer applied result, makes
+      // this one obsolete.
       if (currentGeneration !== generation || id <= lastAppliedId) {
         return;
       }
       lastAppliedId = id;
 
-      // Publish the whole position before notifying synchronous watchers.
-      position = result;
+      x.value = position.x;
+      y.value = position.y;
+      strategy.value = position.strategy;
+      placement.value = position.placement;
+      middlewareData.value = position.middlewareData;
 
-      // Invalidate floatingStyles before a placement watcher can read it.
-      fields.x = result.x;
-      fields.y = result.y;
-      fields.strategy = result.strategy;
-      fields.placement = result.placement;
-      fields.middlewareData = result.middlewareData;
-
-      // A watcher may have invalidated the result or disposed the scope.
+      // A synchronous watcher of the values above may have closed the
+      // floating element or changed its configuration.
       if (currentGeneration !== generation) {
         return;
       }
@@ -202,7 +178,9 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
   }
 
   function reset() {
-    isPositioned.value = false;
+    if (!openOption.value) {
+      isPositioned.value = false;
+    }
   }
 
   if (getCurrentScope()) {
@@ -229,11 +207,11 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
   });
 
   return {
-    x,
-    y,
-    strategy,
-    placement: positionRef('placement'),
-    middlewareData: positionRef('middlewareData'),
+    x: shallowReadonly(x),
+    y: shallowReadonly(y),
+    strategy: shallowReadonly(strategy),
+    placement: shallowReadonly(placement),
+    middlewareData: shallowReadonly(middlewareData),
     isPositioned: shallowReadonly(isPositioned),
     floatingStyles,
     update,
