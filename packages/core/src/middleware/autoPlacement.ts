@@ -95,10 +95,6 @@ export const autoPlacement = (
     // Make `computeCoords` start from the right place.
     if (placement !== currentPlacement) {
       return {
-        data: {
-          index: 0,
-          overflows: [],
-        },
         reset: {
           placement: placements[0],
         },
@@ -155,20 +151,18 @@ export const autoPlacement = (
       ).placement;
     }
 
-    const data = {
-      index: currentIndex + 1,
-      overflows: allOverflows,
-    };
-
     if (nextPlacement || resetPlacement !== placement) {
       return {
-        data,
+        data: {
+          index: currentIndex + 1,
+          overflows: allOverflows,
+        },
         reset: {
           placement: resetPlacement,
         },
       };
     }
 
-    return {data};
+    return {};
   },
 });

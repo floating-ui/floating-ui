@@ -10,7 +10,6 @@ import {max, min} from '@floating-ui/utils';
 import {
   getComputedStyle,
   getDocumentElement,
-  getNodeName,
   getOverflowAncestors,
   getParentNode,
   isContainingBlock,
@@ -94,7 +93,7 @@ function getClippingElementAncestors(
   }
 
   let result = getOverflowAncestors(element, [], false).filter(
-    (el) => isElement(el) && getNodeName(el) !== 'body',
+    (el) => isElement(el) && !isLastTraversableNode(el),
   ) as Array<Element>;
   let lastKeptComputedStyle: CSSStyleDeclaration | null = null;
   const elementIsFixed = getComputedStyle(element).position === 'fixed';

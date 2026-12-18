@@ -123,13 +123,13 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
     };
   }, []);
 
-  const hasElementsRef = React.useRef(false);
+  const skipConfigUpdateRef = React.useRef(false);
   useModernLayoutEffect(() => {
     if (referenceEl) referenceRef.current = referenceEl;
     if (floatingEl) floatingRef.current = floatingEl;
-    hasElementsRef.current = !!(referenceEl && floatingEl);
 
     if (referenceEl && floatingEl) {
+      skipConfigUpdateRef.current = true;
       if (whileElementsMountedRef.current) {
         return whileElementsMountedRef.current(referenceEl, floatingEl, update);
       }
@@ -147,19 +147,22 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
   // `update` reads the config from a ref so that changing it doesn't recreate
   // `whileElementsMounted`. Recreating `autoUpdate` during a ResizeObserver
   // delivery (e.g. a placement change after a flip) is reported as a loop.
-  // The effect above already computes on mount, and the refs keep the last
-  // elements after they're removed, so skip both cases.
-  const isInitialConfigRef = React.useRef(true);
+  // Run this effect on every setup as well, so the skip only applies to
+  // the commit that mounted the elements or restarted the subscription.
   useModernLayoutEffect(() => {
-    if (isInitialConfigRef.current) {
-      isInitialConfigRef.current = false;
-      return;
-    }
-
-    if (hasElementsRef.current) {
+    if (referenceEl && floatingEl && !skipConfigUpdateRef.current) {
       update();
     }
-  }, [placement, strategy, latestMiddleware, update]);
+    skipConfigUpdateRef.current = false;
+  }, [
+    referenceEl,
+    floatingEl,
+    update,
+    hasWhileElementsMounted,
+    placement,
+    strategy,
+    latestMiddleware,
+  ]);
 
   const refs = React.useMemo(
     () => ({
