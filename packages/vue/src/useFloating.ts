@@ -202,7 +202,10 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
     },
   );
   // Preserve deferred attachment: prefilled refs require an explicit update.
-  watch([referenceElement, floatingElement], attach, {
+  // Read the pair as one value: a multi-source watch compares against the
+  // previous pair until its callback returns. A mount callback clearing the
+  // last-mounted element can otherwise match that pair and skip cleanup.
+  watch(() => [referenceElement.value, floatingElement.value], attach, {
     flush: 'sync',
   });
 
