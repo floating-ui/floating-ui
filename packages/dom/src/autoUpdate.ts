@@ -156,6 +156,20 @@ function observeMove(
   };
 }
 
+// `computePosition` measures with `getBoundingClientRect`, i.e. the border box,
+// while arrow and client geometry also depend on the content box. Watching a
+// single box misses changes confined to the other one:
+//  - padding added under `content-box` sizing changes only the border box;
+//  - a border added to a fixed-size `border-box` element changes only the
+//    content box and its origin.
+// A `ResizeObserver` takes one `box` per observation, and observing the same
+// target twice on one observer replaces the box, so both boxes need their own
+// observer. Their deliveries for one layout change are coalesced into a single
+// update. Browsers that predate the `box` option ignore it and keep the old
+// content-box behaviour for both observers.
+const CONTENT_BOX: ResizeObserverOptions = {box: 'content-box'};
+const BORDER_BOX: ResizeObserverOptions = {box: 'border-box'};
+
 /**
  * Automatically updates the position of the floating element when necessary.
  * Should only be called when the floating element is mounted on the DOM or
@@ -199,17 +213,26 @@ export function autoUpdate(
       : null;
 
   let reobserveFrame = -1;
-  let resizeObserver: ResizeObserver | null = null;
-  let floatingWidth = -1;
-  let floatingHeight = -1;
+  let coalesceFrame = -1;
+  let contentResizeObserver: ResizeObserver | null = null;
+  let borderResizeObserver: ResizeObserver | null = null;
+  let floatingContentWidth = -1;
+  let floatingContentHeight = -1;
+  let floatingBorderWidth = -1;
+  let floatingBorderHeight = -1;
   let reobserveAfterReferenceResize = false;
+  // The content- and border-box observers deliver as separate tasks within the
+  // same frame. The first callback runs the correction synchronously and locks
+  // out the other observer's redundant callback until the next frame, so a
+  // resize is corrected once rather than once per box.
+  let resizeBatchLocked = false;
 
   if (elementResize) {
-    resizeObserver = new ResizeObserver((entries) => {
+    const handleResizeEntries = (entries: ResizeObserverEntry[]) => {
       let changed = false;
       let referenceResized = false;
 
-      entries.forEach(({target, contentRect}) => {
+      entries.forEach(({target, contentRect, borderBoxSize}) => {
         if (target !== floating) {
           changed = true;
           referenceResized = true;
@@ -218,50 +241,85 @@ export function autoUpdate(
 
         // Keep one extra pass after the reference resizes (including the
         // initial observation): styles applied after positioning, such as
-        // placement-dependent padding or transitions, can depend on it.
+        // placement-dependent padding or transitions, can depend on it. Read
+        // only here; the flag is consumed by the one callback that wins the
+        // coalescing lock below, so a locked second observer (Firefox still
+        // delivers entries queued before `unobserve`) cannot clear it early.
         if (reobserveAfterReferenceResize) {
-          reobserveAfterReferenceResize = false;
           changed = true;
         }
 
-        // Observing the floating element again delivers its current size,
-        // which only needs an update if it changed in the meantime. Read it
-        // only for this entry: test mocks often omit `contentRect` on others.
-        const {width, height} = contentRect;
-        if (width !== floatingWidth || height !== floatingHeight) {
+        // Every entry carries both boxes regardless of the observed box, so
+        // compare both and catch a change confined to either one. `contentRect`
+        // is always the content box. Read defensively because test mocks may
+        // omit one of the box snapshots.
+        const borderWidth = borderBoxSize?.[0]?.inlineSize;
+        const borderHeight = borderBoxSize?.[0]?.blockSize;
+        const contentWidth = contentRect?.width ?? borderWidth ?? -1;
+        const contentHeight = contentRect?.height ?? borderHeight ?? -1;
+        const resolvedBorderWidth = borderWidth ?? contentWidth;
+        const resolvedBorderHeight = borderHeight ?? contentHeight;
+
+        if (
+          contentWidth !== floatingContentWidth ||
+          contentHeight !== floatingContentHeight ||
+          resolvedBorderWidth !== floatingBorderWidth ||
+          resolvedBorderHeight !== floatingBorderHeight
+        ) {
           changed = true;
         }
 
-        floatingWidth = width;
-        floatingHeight = height;
+        floatingContentWidth = contentWidth;
+        floatingContentHeight = contentHeight;
+        floatingBorderWidth = resolvedBorderWidth;
+        floatingBorderHeight = resolvedBorderHeight;
       });
 
-      if (!changed) {
+      if (!changed || resizeBatchLocked) {
         return;
       }
 
-      if (resizeObserver && floating) {
+      // This is the single authoritative callback for the frame; consume the
+      // pending extra-pass flag here rather than inside `forEach`, where a
+      // locked duplicate callback could consume it first.
+      reobserveAfterReferenceResize = false;
+
+      resizeBatchLocked = true;
+      cancelAnimationFrame(coalesceFrame);
+      coalesceFrame = requestAnimationFrame(() => {
+        resizeBatchLocked = false;
+        coalesceFrame = -1;
+      });
+
+      if (borderResizeObserver && floating) {
         // The update can resize the floating element (e.g. via the `size`
         // middleware). A resize inside the delivery that caused it is reported
         // as a "ResizeObserver loop", so stop observing it until the next frame.
         // https://github.com/floating-ui/floating-ui/issues/1740
-        resizeObserver.unobserve(floating);
+        borderResizeObserver.unobserve(floating);
+        contentResizeObserver?.unobserve(floating);
         cancelAnimationFrame(reobserveFrame);
         reobserveFrame = requestAnimationFrame(() => {
-          resizeObserver?.observe(floating);
+          borderResizeObserver?.observe(floating, BORDER_BOX);
+          contentResizeObserver?.observe(floating, CONTENT_BOX);
         });
         reobserveAfterReferenceResize = referenceResized;
       }
 
       update();
-    });
+    };
+
+    contentResizeObserver = new ResizeObserver(handleResizeEntries);
+    borderResizeObserver = new ResizeObserver(handleResizeEntries);
 
     if (referenceEl && !animationFrame) {
-      resizeObserver.observe(referenceEl);
+      contentResizeObserver.observe(referenceEl, CONTENT_BOX);
+      borderResizeObserver.observe(referenceEl, BORDER_BOX);
     }
 
     if (floating) {
-      resizeObserver.observe(floating);
+      contentResizeObserver.observe(floating, CONTENT_BOX);
+      borderResizeObserver.observe(floating, BORDER_BOX);
     }
   }
 
@@ -295,8 +353,13 @@ export function autoUpdate(
     });
 
     cleanupIo?.();
-    resizeObserver?.disconnect();
-    resizeObserver = null;
+    if (coalesceFrame !== -1 && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(coalesceFrame);
+    }
+    contentResizeObserver?.disconnect();
+    borderResizeObserver?.disconnect();
+    contentResizeObserver = null;
+    borderResizeObserver = null;
 
     if (animationFrame) {
       animationFrameStopped = true;
