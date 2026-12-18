@@ -373,6 +373,8 @@ describe('async positioning', () => {
         },
       ),
     )!;
+    // Prefilled refs intentionally do not trigger an initial computation.
+    api.update();
     await waitFor(() => expect(api.isPositioned.value).toBe(true));
     expect(api.placement.value).toBe('top');
     expect(api.x.value).toBe(42);

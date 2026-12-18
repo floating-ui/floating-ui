@@ -3,14 +3,16 @@ import {effectScope, shallowRef} from 'vue';
 
 import {useFloating} from '../src';
 
-test('ordinary disposal after initial attachment releases its cleanup exactly once', () => {
+test('ordinary disposal after post-setup attachment releases its cleanup exactly once', () => {
   const scope = effectScope();
-  const reference = shallowRef(document.createElement('div'));
-  const floating = shallowRef(document.createElement('div'));
+  const reference = shallowRef<HTMLElement | null>(null);
+  const floating = shallowRef<HTMLElement | null>(null);
   const cleanup = vi.fn();
   scope.run(() => {
     useFloating(reference, floating, {whileElementsMounted: () => cleanup});
   });
+  reference.value = document.createElement('div');
+  floating.value = document.createElement('div');
   expect(cleanup).not.toHaveBeenCalled();
   scope.stop();
   scope.stop();
@@ -34,13 +36,13 @@ test('null refs do not invoke a disposing callback and the owner can stop normal
   expect(scope.active).toBe(false);
 });
 
-test('initial attachment releases resources when its callback disposes the owner synchronously', () => {
+test('post-setup attachment releases resources when its callback disposes the owner synchronously', () => {
   const scope = effectScope();
   const referenceElement = document.createElement('div');
   const floatingElement = document.createElement('div');
   document.body.append(referenceElement, floatingElement);
-  const reference = shallowRef<HTMLElement | null>(referenceElement);
-  const floating = shallowRef<HTMLElement | null>(floatingElement);
+  const reference = shallowRef<HTMLElement | null>(null);
+  const floating = shallowRef<HTMLElement | null>(null);
   const cleanup = vi.fn();
   const attach = vi.fn(() => {
     scope.stop();
@@ -50,6 +52,8 @@ test('initial attachment releases resources when its callback disposes the owner
     scope.run(() => {
       useFloating(reference, floating, {whileElementsMounted: attach});
     });
+    reference.value = referenceElement;
+    floating.value = floatingElement;
     expect(scope.active).toBe(false);
     expect(attach).toHaveBeenCalledTimes(1);
     reference.value = null;
@@ -63,17 +67,12 @@ test('initial attachment releases resources when its callback disposes the owner
   }
 });
 
-// A pending initial result must not write after disposal. Watcher creation is
-// independently checked in watcherOwnership.test.ts; a positioned control below
-// also exposes a leaked reset watcher.
-test('synchronous owner cancellation leaves no live option, reset or element watchers', async () => {
+// A pending post-setup result must not write after disposal. The positioned
+// control below also exposes a leaked reset watcher.
+test('post-setup synchronous owner cancellation leaves no live option, reset or element watchers', async () => {
   const scope = effectScope();
-  const reference = shallowRef<HTMLElement | null>(
-    document.createElement('div'),
-  );
-  const floating = shallowRef<HTMLElement | null>(
-    document.createElement('div'),
-  );
+  const reference = shallowRef<HTMLElement | null>(null);
+  const floating = shallowRef<HTMLElement | null>(null);
   const open = shallowRef(true);
   const placement = shallowRef<'bottom' | 'top'>('bottom');
   const measure = vi.fn(() => ({}));
@@ -92,6 +91,8 @@ test('synchronous owner cancellation leaves no live option, reset or element wat
       whileElementsMounted: attach,
     });
   });
+  reference.value = document.createElement('div');
+  floating.value = document.createElement('div');
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(position.isPositioned.value).toBe(false);
   position.update();
@@ -152,8 +153,8 @@ test('a deferred attachment also releases cleanup returned after owner cancellat
 
 test('owner cancellation during replacement cleanup prevents another attachment', () => {
   const scope = effectScope();
-  const reference = shallowRef(document.createElement('div'));
-  const floating = shallowRef(document.createElement('div'));
+  const reference = shallowRef<HTMLElement | null>(null);
+  const floating = shallowRef<HTMLElement | null>(null);
   let stopping = false;
   const cleanup = vi.fn(() => {
     // Bound the rejected implementation's reentrant cleanup for comparison.
@@ -167,6 +168,8 @@ test('owner cancellation during replacement cleanup prevents another attachment'
     useFloating(reference, floating, {whileElementsMounted: attach});
   });
   reference.value = document.createElement('div');
+  floating.value = document.createElement('div');
+  reference.value = document.createElement('div');
   expect(scope.active).toBe(false);
   expect(attach).toHaveBeenCalledTimes(1);
   expect(cleanup).toHaveBeenCalledTimes(1);
@@ -176,8 +179,8 @@ test('owner cancellation during replacement cleanup prevents another attachment'
 
 test('reentrant attachment cleans the superseded callback and retains the latest cleanup', () => {
   const scope = effectScope();
-  const reference = shallowRef(document.createElement('div'));
-  const floating = shallowRef(document.createElement('div'));
+  const reference = shallowRef<HTMLElement | null>(null);
+  const floating = shallowRef<HTMLElement | null>(null);
   const nextReference = document.createElement('div');
   const firstCleanup = vi.fn();
   const nextCleanup = vi.fn();
@@ -192,6 +195,8 @@ test('reentrant attachment cleans the superseded callback and retains the latest
     scope.run(() => {
       useFloating(reference, floating, {whileElementsMounted: attach});
     });
+    reference.value = document.createElement('div');
+    floating.value = document.createElement('div');
     expect(attach).toHaveBeenCalledTimes(2);
     expect(firstCleanup).toHaveBeenCalledTimes(1);
     expect(nextCleanup).not.toHaveBeenCalled();
@@ -204,9 +209,9 @@ test('reentrant attachment cleans the superseded callback and retains the latest
 
 test('reentrant replacement cleanup attaches the latest pair only once', () => {
   const scope = effectScope();
-  const reference = shallowRef(document.createElement('div'));
-  const floating = shallowRef(document.createElement('div'));
-  const initialReference = reference.value;
+  const reference = shallowRef<HTMLElement | null>(null);
+  const floating = shallowRef<HTMLElement | null>(null);
+  const initialReference = document.createElement('div');
   const nextReference = document.createElement('div');
   const nextCleanup = vi.fn();
   const initialCleanup = vi.fn(() => {
@@ -219,6 +224,8 @@ test('reentrant replacement cleanup attaches the latest pair only once', () => {
     scope.run(() => {
       useFloating(reference, floating, {whileElementsMounted: attach});
     });
+    reference.value = initialReference;
+    floating.value = document.createElement('div');
     reference.value = document.createElement('div');
     expect(attach).toHaveBeenCalledTimes(2);
     expect(attach.mock.calls[1][0]).toBe(nextReference);
@@ -242,6 +249,7 @@ test('a positioned result is retained after stop without a leaked reset watcher'
       shallowRef(document.createElement('div')),
       {open, middleware: [{name: 'measure', fn: measure}]},
     );
+    position.update();
   });
   await vi.waitFor(() => expect(position.isPositioned.value).toBe(true));
   const calls = measure.mock.calls.length;
@@ -252,4 +260,56 @@ test('a positioned result is retained after stop without a leaked reset watcher'
   expect(position.isPositioned.value).toBe(true);
   expect(position.x.value).toBe(42);
   expect(measure).toHaveBeenCalledTimes(calls);
+});
+
+test('prefilled refs wait for explicit update', async () => {
+  const owner = effectScope();
+  let calls = 0;
+  const api = owner.run(() =>
+    useFloating(
+      shallowRef(document.createElement('button')),
+      shallowRef(document.createElement('div')),
+      {
+        middleware: [
+          {
+            name: 'count',
+            fn() {
+              calls++;
+              return {};
+            },
+          },
+        ],
+      },
+    ),
+  )!;
+  try {
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toBe(0);
+    expect(api.isPositioned.value).toBe(false);
+    api.update();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toBe(1);
+    expect(api.isPositioned.value).toBe(true);
+  } finally {
+    owner.stop();
+  }
+});
+
+test('prefilled refs do not invoke the mount callback until the pair changes', () => {
+  const owner = effectScope();
+  const reference = shallowRef(document.createElement('button'));
+  const floating = shallowRef(document.createElement('div'));
+  const cleanup = vi.fn();
+  const attach = vi.fn(() => cleanup);
+  try {
+    owner.run(() =>
+      useFloating(reference, floating, {whileElementsMounted: attach}),
+    );
+    expect(attach).not.toHaveBeenCalled();
+    reference.value = document.createElement('button');
+    expect(attach).toHaveBeenCalledTimes(1);
+  } finally {
+    owner.stop();
+  }
+  expect(cleanup).toHaveBeenCalledTimes(1);
 });

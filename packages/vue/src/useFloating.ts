@@ -201,9 +201,9 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
       flush: 'sync',
     },
   );
+  // Preserve deferred attachment: prefilled refs require an explicit update.
   watch([referenceElement, floatingElement], attach, {
     flush: 'sync',
-    immediate: true,
   });
 
   return {
