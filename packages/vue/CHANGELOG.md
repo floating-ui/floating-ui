@@ -1,5 +1,12 @@
 # @floating-ui/vue
 
+## 2.0.2
+
+### Patch Changes
+
+- Initialize positioning and `whileElementsMounted` when the element refs are already populated when `useFloating` is called. Clean up the attachment even if its callback synchronously disposes the owning scope.
+- Update dependencies: `@floating-ui/dom@1.8.1`, `@floating-ui/utils@0.2.13`
+
 ## 2.0.1
 
 ### Patch Changes
