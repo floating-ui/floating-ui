@@ -276,6 +276,29 @@ describe.runIf(inBrowser)('elementResize', () => {
     cleanup();
   });
 
+  test('does not update when the floating element is hidden, but updates when it is shown again', async () => {
+    const update = vi.fn();
+    const cleanup = autoUpdate(reference, floating, update, {
+      ancestorScroll: false,
+      ancestorResize: false,
+      layoutShift: false,
+    });
+    await nextFrames(5);
+    update.mockClear();
+
+    // Hiding is a size change (50×50 → 0×0), but a hidden element has no
+    // position to compute.
+    floating.style.display = 'none';
+    await nextFrames(5);
+    expect(update).not.toHaveBeenCalled();
+
+    floating.style.display = '';
+    await nextFrames(5);
+    expect(update).toHaveBeenCalled();
+
+    cleanup();
+  });
+
   test('does not update while neither element resizes', async () => {
     const update = computeWith([
       size({
