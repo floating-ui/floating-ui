@@ -1,4 +1,4 @@
-import {expect, test} from 'vitest';
+import {expect, test, vi} from 'vitest';
 import {effectScope, ref, shallowRef, watch} from 'vue';
 import {useFloating} from '../src';
 
@@ -109,3 +109,26 @@ test.each(
     }
   },
 );
+
+test('assigning to a returned ref is ignored instead of throwing', () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const api = useFloating(ref(null), ref(null));
+
+  for (const key of [
+    'x',
+    'y',
+    'strategy',
+    'placement',
+    'middlewareData',
+    'isPositioned',
+  ] as const) {
+    const output = api[key] as {value: unknown};
+    const value = output.value;
+    expect(() => {
+      output.value = null;
+    }).not.toThrow();
+    expect(output.value).toBe(value);
+  }
+
+  warn.mockRestore();
+});

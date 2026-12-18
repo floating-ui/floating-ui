@@ -11,6 +11,7 @@ import {
   onScopeDispose,
   ref,
   shallowReactive,
+  shallowReadonly,
   toRef,
   toValue,
   watch,
@@ -60,12 +61,15 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
   const fields = shallowReactive(position);
 
   function positionRef<K extends keyof ComputePositionReturn>(key: K) {
-    return toRef(() => {
-      // Track this field alone. Subscribing to every result can cause a loop
-      // when middleware depends on an unchanged field such as placement.
-      void fields[key];
-      return position[key];
-    });
+    // A bare getter ref throws when assigned to in strict mode.
+    return shallowReadonly(
+      toRef(() => {
+        // Track this field alone. Subscribing to every result can cause a loop
+        // when middleware depends on an unchanged field such as placement.
+        void fields[key];
+        return position[key];
+      }),
+    );
   }
 
   const x = positionRef('x');
@@ -224,7 +228,7 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
     strategy,
     placement: positionRef('placement'),
     middlewareData: positionRef('middlewareData'),
-    isPositioned: toRef(() => isPositioned.value),
+    isPositioned: shallowReadonly(isPositioned),
     floatingStyles,
     update,
   };
