@@ -1,8 +1,7 @@
 name: Tests
 on:
-  push:
-    branches:
-      - 'master'
+  # The release workflow already calls this suite on master. Running it twice
+  # would publish the same immutable canary twice.
   pull_request:
   workflow_call:
 
