@@ -292,6 +292,13 @@ describe.runIf(inBrowser)('elementResize', () => {
     await nextFrames(5);
     expect(update).not.toHaveBeenCalled();
 
+    // A reference resize while the floating element is hidden must not
+    // run an update either.
+    reference.style.width = '200px';
+    await nextFrames(5);
+    expect(update).not.toHaveBeenCalled();
+    reference.style.width = '';
+
     floating.style.display = '';
     await nextFrames(5);
     expect(update).toHaveBeenCalled();

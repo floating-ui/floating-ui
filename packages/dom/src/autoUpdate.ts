@@ -203,12 +203,12 @@ export function autoUpdate(
   let floatingWidth = -1;
   let floatingHeight = -1;
   let reobserveAfterReferenceResize = false;
+  let floatingHidden = false;
 
   if (elementResize) {
     resizeObserver = new ResizeObserver((entries) => {
       let changed = false;
       let referenceResized = false;
-      let floatingHidden = false;
 
       entries.forEach(({target, contentRect}) => {
         if (target !== floating) {
@@ -253,7 +253,9 @@ export function autoUpdate(
       // adapters that update ends in a `flushSync` state update inside this
       // callback, which the browser reports as a "ResizeObserver loop".
       // The observer stays attached, so becoming visible again (a size
-      // change from 0×0) still triggers an update.
+      // change from 0×0) still triggers an update. The hidden state is
+      // kept between deliveries, so a reference resize while the floating
+      // element is hidden does not run an update either.
       if (floatingHidden) {
         return;
       }
