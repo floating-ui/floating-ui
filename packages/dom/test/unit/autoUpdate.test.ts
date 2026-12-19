@@ -149,6 +149,54 @@ test.runIf(inBrowser)(
   },
 );
 
+test.runIf(inBrowser)(
+  'stops observing layout shifts when the update callback calls the cleanup function',
+  async () => {
+    reference.style.cssText =
+      'position: absolute; top: 0; left: 0; width: 100px; height: 100px;';
+    const update = vi.fn();
+    let cleanup: (() => void) | undefined;
+
+    function nextFrames(count: number) {
+      return new Promise<void>((resolve) => {
+        function tick(remaining: number) {
+          if (remaining === 0) {
+            resolve();
+          } else {
+            requestAnimationFrame(() => tick(remaining - 1));
+          }
+        }
+        tick(count);
+      });
+    }
+
+    try {
+      cleanup = autoUpdate(reference, floating, update, {
+        ancestorScroll: false,
+        ancestorResize: false,
+        elementResize: false,
+      });
+      await nextFrames(2);
+      update.mockClear();
+
+      update.mockImplementation(() => {
+        cleanup?.();
+      });
+
+      reference.style.left = '40px';
+      await nextFrames(3);
+      expect(update).toHaveBeenCalledTimes(1);
+
+      // After the cleanup, further layout shifts must not call `update`.
+      reference.style.left = '80px';
+      await nextFrames(3);
+      expect(update).toHaveBeenCalledTimes(1);
+    } finally {
+      cleanup?.();
+    }
+  },
+);
+
 describe.runIf(inBrowser)('elementResize', () => {
   const loopErrors: string[] = [];
 
