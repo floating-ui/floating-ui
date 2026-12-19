@@ -52,6 +52,7 @@ function observeMove(
 ) {
   let io: IntersectionObserver | null = null;
   let timeoutId: NodeJS.Timeout;
+  let stopped = false;
 
   const root = getDocumentElement(element);
 
@@ -69,6 +70,11 @@ function observeMove(
 
     if (!skip) {
       onMove();
+      // The update can call the returned cleanup function. Don't create a new
+      // observer that nothing would disconnect.
+      if (stopped) {
+        return;
+      }
     }
 
     if (!width || !height) {
@@ -151,6 +157,7 @@ function observeMove(
   refresh(true);
 
   return () => {
+    stopped = true;
     win.removeEventListener('resize', handleResize);
     cleanup();
   };
