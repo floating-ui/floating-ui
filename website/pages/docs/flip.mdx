@@ -401,6 +401,10 @@ This describes an **explicit** array of placements to try if the
 initial `placement{:.key}` doesn't fit on the axes in which
 overflow is checked.
 
+When this array is provided, `flip(){:js}` only tries the initial placement
+and the placements you list. It does not add alignment or perpendicular-axis
+placements automatically. Include those in the array if you want to try them.
+
 ```js
 flip({
   fallbackPlacements: ['right', 'bottom'],
