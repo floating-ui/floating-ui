@@ -8,6 +8,7 @@ const rnMock = vi.hoisted(() => ({
     | {reactNativeVersion: {major: number; minor: number; patch: number}}
     | undefined,
   statusBarHeight: 77,
+  isEdgeToEdge: true as boolean | undefined,
 }));
 
 vi.mock('react-native', () => ({
@@ -22,6 +23,11 @@ vi.mock('react-native', () => ({
   StatusBar: {
     get currentHeight() {
       return rnMock.statusBarHeight;
+    },
+  },
+  NativeModules: {
+    DeviceInfo: {
+      getConstants: () => ({isEdgeToEdge: rnMock.isEdgeToEdge}),
     },
   },
   Dimensions: {get: () => ({width: 1440, height: 2560})},
@@ -53,6 +59,7 @@ async function getReferenceY({
   os = 'android',
   constants = true,
   sameScrollView = false,
+  ...rest
 }: {
   major: number;
   minor: number;
@@ -60,7 +67,10 @@ async function getReferenceY({
   os?: string;
   constants?: boolean;
   sameScrollView?: boolean;
+  isEdgeToEdge?: boolean | undefined;
 }) {
+  rnMock.isEdgeToEdge =
+    'isEdgeToEdge' in rest ? rest.isEdgeToEdge : true;
   rnMock.os = os;
   rnMock.constants = constants
     ? {reactNativeVersion: {major, minor, patch}}
@@ -88,6 +98,7 @@ describe('createPlatform getElementRects (floating-ui#3543)', () => {
     rnMock.os = 'android';
     rnMock.constants = {reactNativeVersion: {major: 0, minor: 88, patch: 1}};
     rnMock.statusBarHeight = 77;
+    rnMock.isEdgeToEdge = true;
   });
 
   it('does not add StatusBar.currentHeight on RN 0.88 (measureInWindow already includes it)', async () => {
@@ -100,6 +111,18 @@ describe('createPlatform getElementRects (floating-ui#3543)', () => {
     await expect(getReferenceY({major: 0, minor: 86, patch: 0})).resolves.toBe(
       153,
     );
+  });
+
+  it('still adds StatusBar.currentHeight on RN 0.86+ without edge-to-edge', async () => {
+    await expect(
+      getReferenceY({major: 0, minor: 86, patch: 0, isEdgeToEdge: false}),
+    ).resolves.toBe(230);
+  });
+
+  it('still adds StatusBar.currentHeight on RN 0.88 when the edge-to-edge flag is unavailable', async () => {
+    await expect(
+      getReferenceY({major: 0, minor: 88, patch: 1, isEdgeToEdge: undefined}),
+    ).resolves.toBe(230);
   });
 
   it('still adds StatusBar.currentHeight on RN 0.85', async () => {

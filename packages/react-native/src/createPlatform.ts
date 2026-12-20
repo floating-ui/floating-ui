@@ -1,18 +1,29 @@
 import type {Platform, VirtualElement} from '@floating-ui/core';
-import {Dimensions, Platform as RNPlatform, StatusBar} from 'react-native';
+import {
+  Dimensions,
+  NativeModules,
+  Platform as RNPlatform,
+  StatusBar,
+} from 'react-native';
 import type {View} from 'react-native';
 
 const ORIGIN = {x: 0, y: 0};
 
 const isAndroid = RNPlatform.OS === 'android';
-// Since React Native 0.86, `measureInWindow` on Android edge-to-edge already
-// includes the status bar (facebook/react-native#56056), so adding
-// `StatusBar.currentHeight` on top counts it twice. Only apply the
-// adjustment on older versions, where `measureInWindow` excludes it
-// (see #2904 and #3107). When the version is unavailable, keep the old
-// behaviour as the safe default.
+// Since React Native 0.86, `measureInWindow` on Android already includes
+// the status bar when edge-to-edge is enabled (facebook/react-native#56056),
+// so adding `StatusBar.currentHeight` on top counts it twice. Upstream only
+// stops subtracting the status bar when the edge-to-edge flag is on, so the
+// adjustment is still needed on 0.86+ without edge-to-edge (e.g. a
+// translucent status bar), on older versions (see #2904 and #3107), and
+// when the version or flag is unavailable, where keeping the old behaviour
+// is the safe default. `isEdgeToEdge` is the same flag the native code
+// branches on, exposed via DeviceInfo constants since RN 0.81.
 const reactNativeVersion = RNPlatform.constants?.reactNativeVersion;
+const isEdgeToEdge =
+  NativeModules.DeviceInfo?.getConstants?.()?.isEdgeToEdge === true;
 const measureInWindowIncludesStatusBar =
+  isEdgeToEdge &&
   reactNativeVersion != null &&
   (reactNativeVersion.major > 0 || reactNativeVersion.minor >= 86);
 
