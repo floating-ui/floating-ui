@@ -100,3 +100,14 @@ test('handles documents without a body', () => {
 
   iframe.remove();
 });
+
+test('handles nodes inside template content without a document element', () => {
+  const template = document.createElement('template');
+  template.innerHTML = '<div style="overflow: scroll"><span></span></div>';
+  const scroll = template.content.firstElementChild!;
+
+  expect(getOverflowAncestors(scroll.firstElementChild!)).toEqual([
+    scroll,
+    window,
+  ]);
+});
