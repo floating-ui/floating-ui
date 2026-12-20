@@ -69,8 +69,7 @@ async function getReferenceY({
   sameScrollView?: boolean;
   isEdgeToEdge?: boolean | undefined;
 }) {
-  rnMock.isEdgeToEdge =
-    'isEdgeToEdge' in rest ? rest.isEdgeToEdge : true;
+  rnMock.isEdgeToEdge = 'isEdgeToEdge' in rest ? rest.isEdgeToEdge : true;
   rnMock.os = os;
   rnMock.constants = constants
     ? {reactNativeVersion: {major, minor, patch}}

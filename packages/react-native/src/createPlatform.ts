@@ -21,7 +21,11 @@ const isAndroid = RNPlatform.OS === 'android';
 // branches on, exposed via DeviceInfo constants since RN 0.81.
 const reactNativeVersion = RNPlatform.constants?.reactNativeVersion;
 const isEdgeToEdge =
-  NativeModules.DeviceInfo?.getConstants?.()?.isEdgeToEdge === true;
+  (
+    NativeModules.DeviceInfo?.getConstants?.() as
+      | {isEdgeToEdge?: boolean}
+      | undefined
+  )?.isEdgeToEdge === true;
 const measureInWindowIncludesStatusBar =
   isEdgeToEdge &&
   reactNativeVersion != null &&
