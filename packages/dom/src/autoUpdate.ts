@@ -257,7 +257,14 @@ export function autoUpdate(
       // kept between deliveries, so a reference resize while the floating
       // element is hidden does not run an update either.
       if (floatingHidden) {
-        return;
+        // Showing the element again at 0×0 produces no floating entry (its
+        // size did not change), so the cached state can be stale by the
+        // time the reference resizes. Re-check for a client rect, which a
+        // visible 0×0 element has and a `display: none` one does not.
+        floatingHidden = !floating || floating.getClientRects().length === 0;
+        if (floatingHidden) {
+          return;
+        }
       }
 
       if (resizeObserver && floating) {
