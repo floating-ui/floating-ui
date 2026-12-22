@@ -92,25 +92,21 @@ export const size = (
       maximumClippingWidth,
     );
 
-    const shiftData = state.middlewareData.shift;
-    const noShift = !shiftData;
+    const shiftEnabled = state.middlewareData.shift?.enabled;
 
     let availableHeight = overflowAvailableHeight;
     let availableWidth = overflowAvailableWidth;
 
-    if (shiftData?.enabled.x) {
+    if (shiftEnabled?.x) {
       availableWidth = maximumClippingWidth;
-    }
-    if (shiftData?.enabled.y) {
-      availableHeight = maximumClippingHeight;
+    } else if (isYAxis && !alignment) {
+      availableWidth = width - 2 * max(overflow.left, overflow.right);
     }
 
-    if (noShift && !alignment) {
-      if (isYAxis) {
-        availableWidth = width - 2 * max(overflow.left, overflow.right);
-      } else {
-        availableHeight = height - 2 * max(overflow.top, overflow.bottom);
-      }
+    if (shiftEnabled?.y) {
+      availableHeight = maximumClippingHeight;
+    } else if (!isYAxis && !alignment) {
+      availableHeight = height - 2 * max(overflow.top, overflow.bottom);
     }
 
     await apply({...state, availableWidth, availableHeight});
