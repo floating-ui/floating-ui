@@ -62,9 +62,15 @@ export function isShadowRoot(value: unknown): value is ShadowRoot {
 }
 
 export function isOverflowElement(element: Element): boolean {
-  const {overflow, overflowX, overflowY, display} = getComputedStyle(element);
+  const {overflow, overflowX, overflowY, display, contain, contentVisibility} =
+    getComputedStyle(element);
   return (
-    /auto|scroll|overlay|hidden|clip/.test(overflow + overflowY + overflowX) &&
+    (/auto|scroll|overlay|hidden|clip/.test(overflow + overflowY + overflowX) ||
+      // Paint containment clips descendants to the padding box like
+      // `overflow: hidden` does. `content` and `strict` include it, and so
+      // does `content-visibility: auto|hidden`.
+      /paint|content|strict/.test(contain || '') ||
+      /auto|hidden/.test(contentVisibility || '')) &&
     display !== 'inline' &&
     display !== 'contents'
   );

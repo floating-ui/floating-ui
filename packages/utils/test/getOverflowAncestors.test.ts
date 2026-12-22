@@ -111,3 +111,49 @@ test('handles nodes inside template content without a document element', () => {
     window,
   ]);
 });
+
+test.each([
+  ['contain', 'paint'],
+  ['contain', 'content'],
+  ['contain', 'strict'],
+  ['contain', 'layout paint'],
+  ['content-visibility', 'auto'],
+  ['content-visibility', 'hidden'],
+])('treats %s: %s elements as overflow ancestors', (property, value) => {
+  const clip = document.createElement('div');
+  clip.style.setProperty(property, value);
+  const test = document.createElement('div');
+
+  clip.append(test);
+
+  expect(getOverflowAncestors(test)).toEqual([clip, window]);
+});
+
+test.each([
+  ['contain', 'layout'],
+  ['contain', 'size'],
+  ['contain', 'style'],
+  ['content-visibility', 'visible'],
+])(
+  'does not treat %s: %s elements as overflow ancestors',
+  (property, value) => {
+    const noClip = document.createElement('div');
+    noClip.style.setProperty(property, value);
+    const test = document.createElement('div');
+
+    noClip.append(test);
+
+    expect(getOverflowAncestors(test)).toEqual([window]);
+  },
+);
+
+test('does not treat display: inline contain: paint elements as overflow ancestors', () => {
+  const clip = document.createElement('div');
+  clip.style.contain = 'paint';
+  clip.style.display = 'inline';
+  const test = document.createElement('div');
+
+  clip.append(test);
+
+  expect(getOverflowAncestors(test)).toEqual([window]);
+});
