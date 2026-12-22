@@ -299,3 +299,69 @@ describe.runIf(inBrowser)('elementResize', () => {
     cleanup();
   });
 });
+
+describe.runIf(inBrowser)(
+  'layoutShift with an initially empty reference',
+  () => {
+    let spacer: HTMLElement;
+
+    beforeEach(() => {
+      spacer = document.createElement('div');
+      spacer.style.height = '20px';
+      reference.before(spacer);
+    });
+
+    afterEach(() => {
+      spacer.remove();
+    });
+
+    const emptyStates: Record<string, [string, string]> = {
+      'zero height': ['height: 0px;', 'height: 100px;'],
+      'display: none': [
+        'height: 100px; display: none;',
+        'height: 100px; display: block;',
+      ],
+    };
+
+    describe.each(Object.entries(emptyStates))(
+      '%s',
+      (_name, [empty, shown]) => {
+        test.each([true, false])(
+          'updates when the reference moves after it gets a size (elementResize: %s)',
+          async (elementResize) => {
+            reference.style.cssText = `width: 100px; ${empty}`;
+            const update = vi.fn();
+            const cleanup = autoUpdate(reference, floating, update, {
+              elementResize,
+            });
+
+            reference.style.cssText = `width: 100px; ${shown}`;
+            // Let the resize and the rebuilt observer settle.
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            update.mockClear();
+
+            // Moves the reference without resizing it.
+            spacer.style.height = '70px';
+            await vi.waitFor(() => expect(update).toHaveBeenCalled());
+
+            cleanup();
+          },
+        );
+      },
+    );
+
+    test('does not update after cleanup when the reference gets a size', async () => {
+      reference.style.cssText = 'width: 100px; height: 0px;';
+      const update = vi.fn();
+      const cleanup = autoUpdate(reference, floating, update);
+      cleanup();
+      update.mockClear();
+
+      reference.style.height = '100px';
+      spacer.style.height = '70px';
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect(update).not.toHaveBeenCalled();
+    });
+  },
+);

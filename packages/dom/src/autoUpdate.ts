@@ -51,6 +51,7 @@ function observeMove(
   ancestorResize: boolean,
 ) {
   let io: IntersectionObserver | null = null;
+  let ro: ResizeObserver | null = null;
   let timeoutId: NodeJS.Timeout;
 
   const root = getDocumentElement(element);
@@ -59,6 +60,8 @@ function observeMove(
     clearTimeout(timeoutId);
     io?.disconnect();
     io = null;
+    ro?.disconnect();
+    ro = null;
   }
 
   function refresh(skip = false, threshold = 1) {
@@ -72,6 +75,16 @@ function observeMove(
     }
 
     if (!width || !height) {
+      // An empty element has no area to observe. Wait for it to get a size.
+      if (typeof ResizeObserver === 'function') {
+        ro = new ResizeObserver(() => {
+          const rect = element.getBoundingClientRect();
+          if (rect.width && rect.height) {
+            refresh();
+          }
+        });
+        ro.observe(element);
+      }
       return;
     }
 
