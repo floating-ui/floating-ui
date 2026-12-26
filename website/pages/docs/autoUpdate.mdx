@@ -261,8 +261,11 @@ useFloating(reference, floating, {
 
 default: `true{:js}`
 
-Whether to update the position when an overflow ancestor is
-resized. This uses the `resize{:.string}` event.
+Whether to update the position when an overflow ancestor emits
+a `resize{:.string}` event. A window resize emits this event, but
+resizing an HTML element does not. To update when a particular
+ancestor changes size, observe it with a `ResizeObserver{:js}`
+and call the update function from the observer callback.
 
 <ShowFor packages={['dom']}>
 
