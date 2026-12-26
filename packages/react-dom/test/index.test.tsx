@@ -1,4 +1,11 @@
-import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from '@testing-library/react';
 import * as React from 'react';
 import {vi} from 'vitest';
 
@@ -547,6 +554,43 @@ test('isPositioned', async () => {
   fireEvent.click(getByRole('button'));
   expect(spy.mock.calls[4][0]).toBe(false);
 });
+
+test.each(['reference', 'floating'])(
+  'ignores a pending position when the %s element is replaced',
+  async (key) => {
+    const finish: Array<(x: number) => void> = [];
+    const middleware: Middleware = {
+      name: 'delay',
+      fn: () =>
+        new Promise<{x: number}>((resolve) => {
+          finish.push((x) => resolve({x}));
+        }),
+    };
+    const elements = {
+      reference: document.createElement('button'),
+      floating: document.createElement('div'),
+    };
+    const {result, rerender} = renderHook(
+      (elements) => useFloating({elements, middleware: [middleware]}),
+      {initialProps: elements},
+    );
+
+    await act(async () => {});
+    rerender({...elements, [key]: document.createElement('div')});
+    await act(async () => {});
+
+    // The old position resolves first, while the new pair is still waiting.
+    await act(async () => finish[0](10));
+    expect(result.current.isPositioned).toBe(false);
+    expect(result.current.x).toBe(0);
+
+    await act(async () => finish[1](20));
+    expect(result.current.isPositioned).toBe(true);
+    expect(result.current.x).toBe(20);
+
+    cleanup();
+  },
+);
 
 test('external elements sync', async () => {
   function App() {

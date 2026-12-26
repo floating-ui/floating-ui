@@ -82,15 +82,20 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
   });
 
   const update = React.useCallback(() => {
-    if (!referenceRef.current || !floatingRef.current) {
+    const reference = referenceRef.current;
+    const floating = floatingRef.current;
+    if (!reference || !floating) {
       return;
     }
 
-    computePosition(
-      referenceRef.current,
-      floatingRef.current,
-      configRef.current,
-    ).then((data) => {
+    computePosition(reference, floating, configRef.current).then((data) => {
+      if (
+        reference !== referenceRef.current ||
+        floating !== floatingRef.current
+      ) {
+        return;
+      }
+
       const fullData = {
         ...data,
         // The floating element's position may be recomputed while it's closed
