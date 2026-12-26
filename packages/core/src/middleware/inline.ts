@@ -151,7 +151,12 @@ export const inline = (
     }
 
     const resetRects = await platform.getElementRects({
-      reference: {getBoundingClientRect},
+      reference: {
+        getBoundingClientRect,
+        contextElement: (await platform.isElement?.(elements.reference))
+          ? elements.reference
+          : elements.reference?.contextElement,
+      },
       floating: elements.floating,
       strategy,
     });
