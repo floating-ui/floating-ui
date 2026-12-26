@@ -2,4 +2,4 @@
 '@floating-ui/dom': patch
 ---
 
-Start watching the reference for layout shifts in `autoUpdate` once it gets a size, if it was empty (zero width or height, or `display: none`) when `autoUpdate` was set up.
+fix(autoUpdate): detect layout shifts after the reference is resized, including when it was initially empty or hidden, and stop observing when an update calls cleanup

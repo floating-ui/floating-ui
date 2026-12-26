@@ -51,8 +51,8 @@ function observeMove(
   ancestorResize: boolean,
 ) {
   let io: IntersectionObserver | null = null;
-  let ro: ResizeObserver | null = null;
   let timeoutId: NodeJS.Timeout;
+  let stopped = false;
 
   const root = getDocumentElement(element);
 
@@ -60,8 +60,6 @@ function observeMove(
     clearTimeout(timeoutId);
     io?.disconnect();
     io = null;
-    ro?.disconnect();
-    ro = null;
   }
 
   function refresh(skip = false, threshold = 1) {
@@ -72,19 +70,14 @@ function observeMove(
 
     if (!skip) {
       onMove();
+      // The update can call the returned cleanup function. Don't create a new
+      // observer that nothing would disconnect.
+      if (stopped) {
+        return;
+      }
     }
 
     if (!width || !height) {
-      // An empty element has no area to observe. Wait for it to get a size.
-      if (typeof ResizeObserver === 'function') {
-        ro = new ResizeObserver(() => {
-          const rect = element.getBoundingClientRect();
-          if (rect.width && rect.height) {
-            refresh();
-          }
-        });
-        ro.observe(element);
-      }
       return;
     }
 
@@ -163,9 +156,15 @@ function observeMove(
 
   refresh(true);
 
-  return () => {
-    win.removeEventListener('resize', handleResize);
-    cleanup();
+  return {
+    // Observes the element's new area after a resize. An empty element has no
+    // area to observe, so this also starts observing once it gets a size.
+    reset: () => refresh(true),
+    cleanup() {
+      stopped = true;
+      win.removeEventListener('resize', handleResize);
+      cleanup();
+    },
   };
 }
 
@@ -206,7 +205,7 @@ export function autoUpdate(
     ancestorResize && ancestor.addEventListener('resize', update);
   });
 
-  const cleanupIo =
+  const moveObserver =
     referenceEl && layoutShift
       ? observeMove(referenceEl, update, ancestorResize)
       : null;
@@ -226,6 +225,7 @@ export function autoUpdate(
         if (target !== floating) {
           changed = true;
           referenceResized = true;
+          moveObserver?.reset();
           return;
         }
 
@@ -307,7 +307,7 @@ export function autoUpdate(
       ancestorResize && ancestor.removeEventListener('resize', update);
     });
 
-    cleanupIo?.();
+    moveObserver?.cleanup();
     resizeObserver?.disconnect();
     resizeObserver = null;
 
