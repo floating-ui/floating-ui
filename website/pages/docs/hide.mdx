@@ -194,7 +194,12 @@ multiple times in your middleware array with different options.
 ### ...detectOverflowOptions
 
 All of [`detectOverflow`](/docs/detectOverflow#options)'s options
-can be passed. For instance:
+can be passed. The `referenceHidden` strategy always sets
+`elementContext` to `'reference'`, and `escaped` always sets
+`altBoundary` to `true`, overriding any values passed for those
+options.
+
+For instance:
 
 ```js
 hide({
