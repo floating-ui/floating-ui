@@ -52,6 +52,10 @@ function observeMove(
 ) {
   let io: IntersectionObserver | null = null;
   let timeoutId: NodeJS.Timeout;
+  let stopped = false;
+  // Kept across resizes of the element, so that a clipped element doesn't have
+  // to find its visible ratio again.
+  let lastThreshold = 1;
 
   const root = getDocumentElement(element);
 
@@ -62,16 +66,26 @@ function observeMove(
   }
 
   function refresh(skip = false, threshold = 1) {
-    cleanup();
-
     const elementRectForRootMargin = element.getBoundingClientRect();
     const {left, top, width, height} = elementRectForRootMargin;
 
-    if (!skip) {
+    // Keep the current observer while the element is empty. It can still detect
+    // the element getting a size in ways that don't resize its content box, such
+    // as from padding.
+    if (skip && (!width || !height)) {
+      return;
+    }
+
+    lastThreshold = threshold;
+    cleanup();
+
+    if (!skip && !stopped) {
       onMove();
     }
 
-    if (!width || !height) {
+    // The update can call the returned cleanup function. Don't create a new
+    // observer that nothing would disconnect.
+    if (stopped || !width || !height) {
       return;
     }
 
@@ -113,8 +127,9 @@ function observeMove(
         if (!ratio) {
           // If the reference is clipped in place, the ratio is 0. Throttle
           // the refresh to prevent an infinite loop of updates.
+          lastThreshold = 1e-7;
           timeoutId = setTimeout(() => {
-            refresh(false, 1e-7);
+            refresh(false, lastThreshold);
           }, 1000);
         } else {
           refresh(false, ratio);
@@ -150,9 +165,17 @@ function observeMove(
 
   refresh(true);
 
-  return () => {
-    win.removeEventListener('resize', handleResize);
-    cleanup();
+  // Observes the element's new area after a resize, or stops observing. An empty
+  // element has no area to observe, so this also starts observing once it gets a
+  // size.
+  return (stop = false) => {
+    if (stop) {
+      stopped = true;
+      win.removeEventListener('resize', handleResize);
+      cleanup();
+    } else {
+      refresh(true, lastThreshold);
+    }
   };
 }
 
@@ -193,7 +216,7 @@ export function autoUpdate(
     ancestorResize && ancestor.addEventListener('resize', update);
   });
 
-  const cleanupIo =
+  const resetOrStopMove =
     referenceEl && layoutShift
       ? observeMove(referenceEl, update, ancestorResize)
       : null;
@@ -213,6 +236,7 @@ export function autoUpdate(
         if (target !== floating) {
           changed = true;
           referenceResized = true;
+          resetOrStopMove?.();
           return;
         }
 
@@ -294,7 +318,7 @@ export function autoUpdate(
       ancestorResize && ancestor.removeEventListener('resize', update);
     });
 
-    cleanupIo?.();
+    resetOrStopMove?.(true);
     resizeObserver?.disconnect();
     resizeObserver = null;
 

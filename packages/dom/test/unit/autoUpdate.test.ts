@@ -299,3 +299,171 @@ describe.runIf(inBrowser)('elementResize', () => {
     cleanup();
   });
 });
+
+async function frames(count: number) {
+  for (let i = 0; i < count; i++) {
+    await new Promise(requestAnimationFrame);
+  }
+}
+
+describe.runIf(inBrowser)('layoutShift after the reference resizes', () => {
+  let spacer: HTMLElement;
+
+  beforeEach(() => {
+    spacer = document.createElement('div');
+    spacer.style.height = '20px';
+    reference.before(spacer);
+  });
+
+  afterEach(() => {
+    spacer.remove();
+  });
+
+  async function setup(initialStyle: string) {
+    reference.style.cssText = initialStyle;
+    const update = vi.fn();
+    const cleanup = autoUpdate(reference, floating, update);
+    await frames(10);
+    update.mockClear();
+    return {update, cleanup};
+  }
+
+  const shown = 'width: 100px; height: 100px;';
+
+  describe.each([
+    ['zero height', 'width: 100px; height: 0;'],
+    ['display: none', `${shown} display: none;`],
+  ])('%s', (_name, empty) => {
+    test('updates when the reference moves after it gets a size', async () => {
+      const {update, cleanup} = await setup(empty);
+
+      reference.style.cssText = shown;
+      await frames(10);
+      // The resize, and the extra pass that follows it.
+      expect(update).toHaveBeenCalledTimes(2);
+      update.mockClear();
+
+      spacer.style.height = '70px';
+      await vi.waitFor(() => expect(update).toHaveBeenCalled());
+
+      cleanup();
+    });
+
+    test('updates when the reference moves after it is emptied and shown smaller', async () => {
+      const {update, cleanup} = await setup(shown);
+
+      reference.style.cssText = empty;
+      await frames(10);
+      reference.style.cssText = 'width: 100px; height: 20px;';
+      await frames(10);
+      update.mockClear();
+
+      // Stays inside the area the reference had initially.
+      spacer.style.height = '30px';
+      await vi.waitFor(() => expect(update).toHaveBeenCalled());
+
+      cleanup();
+    });
+
+    test('does not update after cleanup is called by the update for the new size', async () => {
+      const {update, cleanup} = await setup(empty);
+      update.mockImplementation(cleanup);
+
+      reference.style.cssText = shown;
+      await frames(10);
+      expect(update).toHaveBeenCalledTimes(1);
+
+      spacer.style.height = '70px';
+      await frames(10);
+      expect(update).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  test('updates when the reference is emptied and then gets a size from padding', async () => {
+    const {update, cleanup} = await setup('width: 100px; height: 40px;');
+
+    reference.style.height = '0';
+    await frames(10);
+    update.mockClear();
+
+    // Doesn't resize the content box.
+    reference.style.paddingBlock = '30px';
+    await vi.waitFor(() => expect(update).toHaveBeenCalled());
+    await frames(10);
+    update.mockClear();
+
+    spacer.style.height = '160px';
+    await vi.waitFor(() => expect(update).toHaveBeenCalled());
+
+    cleanup();
+  });
+
+  test('updates when the reference moves inside its area before it shrunk', async () => {
+    const {update, cleanup} = await setup(shown);
+
+    reference.style.height = '50px';
+    await frames(10);
+    update.mockClear();
+
+    spacer.style.height = '30px';
+    await vi.waitFor(() => expect(update).toHaveBeenCalled());
+
+    cleanup();
+  });
+
+  describe('clipped reference', () => {
+    let wrapper: HTMLElement;
+
+    beforeEach(() => {
+      wrapper = document.createElement('div');
+      wrapper.style.overflow = 'hidden';
+      spacer.before(wrapper);
+      wrapper.append(spacer, reference);
+    });
+
+    afterEach(() => {
+      wrapper.remove();
+    });
+
+    test('does not run extra updates when it is partially clipped', async () => {
+      wrapper.style.width = '50px';
+      const {update, cleanup} = await setup(shown);
+
+      reference.style.height = '60px';
+      await frames(10);
+      // The resize, and the extra pass that follows it.
+      expect(update).toHaveBeenCalledTimes(2);
+
+      cleanup();
+    });
+
+    test('updates without a delay when it is revealed after a resize', async () => {
+      wrapper.style.height = '10px';
+      const {update, cleanup} = await setup(shown);
+
+      reference.style.height = '110px';
+      await frames(10);
+      update.mockClear();
+
+      spacer.style.height = '0px';
+      wrapper.style.height = '200px';
+      // Well before the one second retry for clipped references.
+      await frames(10);
+      expect(update).toHaveBeenCalled();
+
+      cleanup();
+    });
+  });
+
+  test('does not update after cleanup is called by the update for a layout shift', async () => {
+    const {update, cleanup} = await setup(shown);
+    update.mockImplementation(cleanup);
+
+    spacer.style.height = '70px';
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(1));
+
+    spacer.style.height = '120px';
+    await frames(10);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+});
