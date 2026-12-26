@@ -379,6 +379,25 @@ describe.runIf(inBrowser)('layoutShift after the reference resizes', () => {
     });
   });
 
+  test('updates when the reference is emptied and then gets a size from padding', async () => {
+    const {update, cleanup} = await setup('width: 100px; height: 40px;');
+
+    reference.style.height = '0';
+    await frames(10);
+    update.mockClear();
+
+    // Doesn't resize the content box.
+    reference.style.paddingBlock = '30px';
+    await vi.waitFor(() => expect(update).toHaveBeenCalled());
+    await frames(10);
+    update.mockClear();
+
+    spacer.style.height = '160px';
+    await vi.waitFor(() => expect(update).toHaveBeenCalled());
+
+    cleanup();
+  });
+
   test('updates when the reference moves inside its area before it shrunk', async () => {
     const {update, cleanup} = await setup(shown);
 

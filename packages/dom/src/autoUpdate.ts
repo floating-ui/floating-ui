@@ -63,21 +63,25 @@ function observeMove(
   }
 
   function refresh(skip = false, threshold = 1) {
-    cleanup();
-
     const elementRectForRootMargin = element.getBoundingClientRect();
     const {left, top, width, height} = elementRectForRootMargin;
 
-    if (!skip) {
-      onMove();
-      // The update can call the returned cleanup function. Don't create a new
-      // observer that nothing would disconnect.
-      if (stopped) {
-        return;
-      }
+    // Keep the current observer while the element is empty. It can still detect
+    // the element getting a size in ways that don't resize its content box, such
+    // as from padding.
+    if (skip && (!width || !height)) {
+      return;
     }
 
-    if (!width || !height) {
+    cleanup();
+
+    if (!skip) {
+      onMove();
+    }
+
+    // The update can call the returned cleanup function. Don't create a new
+    // observer that nothing would disconnect.
+    if (stopped || !width || !height) {
       return;
     }
 
