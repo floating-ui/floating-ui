@@ -191,6 +191,17 @@ default: computed subset of `allPlacements{:.const}`
 
 Describes the placements which are allowed to be chosen.
 
+With a custom list, leave `alignment{:.key}` unset to consider all
+entries, including aligned placements. Setting it to `null{:js}`
+keeps only placements without an alignment, such as `'top'{:js}`.
+Setting it to `'start'{:js}` or `'end'{:js}` keeps entries with
+that alignment, plus opposite-aligned entries if
+`autoAlignment{:.key}` is enabled. No placements are added to
+your list.
+
+If no candidates remain, `autoPlacement(){:js}` leaves the
+current placement unchanged.
+
 ```js
 autoPlacement({
   // 'right' and 'left' won't be chosen
