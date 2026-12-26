@@ -68,8 +68,10 @@ export function getBoundingClientRect(
       width *= iframeScale.x;
       height *= iframeScale.y;
 
-      x += left;
-      y += top;
+      // The frame offsets are in viewport pixels. Convert them to the
+      // offset parent's scale just like the reference coordinates above.
+      x += left / scale.x;
+      y += top / scale.y;
 
       currentWin = getWindow(currentIFrame);
       currentIFrame = getFrameElement(currentWin);
