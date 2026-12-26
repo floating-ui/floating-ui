@@ -53,6 +53,9 @@ function observeMove(
   let io: IntersectionObserver | null = null;
   let timeoutId: NodeJS.Timeout;
   let stopped = false;
+  // Kept across resizes of the element, so that a clipped element doesn't have
+  // to find its visible ratio again.
+  let lastThreshold = 1;
 
   const root = getDocumentElement(element);
 
@@ -73,9 +76,10 @@ function observeMove(
       return;
     }
 
+    lastThreshold = threshold;
     cleanup();
 
-    if (!skip) {
+    if (!skip && !stopped) {
       onMove();
     }
 
@@ -123,8 +127,9 @@ function observeMove(
         if (!ratio) {
           // If the reference is clipped in place, the ratio is 0. Throttle
           // the refresh to prevent an infinite loop of updates.
+          lastThreshold = 1e-7;
           timeoutId = setTimeout(() => {
-            refresh(false, 1e-7);
+            refresh(false, lastThreshold);
           }, 1000);
         } else {
           refresh(false, ratio);
@@ -160,15 +165,17 @@ function observeMove(
 
   refresh(true);
 
-  return {
-    // Observes the element's new area after a resize. An empty element has no
-    // area to observe, so this also starts observing once it gets a size.
-    reset: () => refresh(true),
-    cleanup() {
+  // Observes the element's new area after a resize, or stops observing. An empty
+  // element has no area to observe, so this also starts observing once it gets a
+  // size.
+  return (stop = false) => {
+    if (stop) {
       stopped = true;
       win.removeEventListener('resize', handleResize);
       cleanup();
-    },
+    } else {
+      refresh(true, lastThreshold);
+    }
   };
 }
 
@@ -209,7 +216,7 @@ export function autoUpdate(
     ancestorResize && ancestor.addEventListener('resize', update);
   });
 
-  const moveObserver =
+  const resetOrStopMove =
     referenceEl && layoutShift
       ? observeMove(referenceEl, update, ancestorResize)
       : null;
@@ -229,7 +236,7 @@ export function autoUpdate(
         if (target !== floating) {
           changed = true;
           referenceResized = true;
-          moveObserver?.reset();
+          resetOrStopMove?.();
           return;
         }
 
@@ -311,7 +318,7 @@ export function autoUpdate(
       ancestorResize && ancestor.removeEventListener('resize', update);
     });
 
-    moveObserver?.cleanup();
+    resetOrStopMove?.(true);
     resizeObserver?.disconnect();
     resizeObserver = null;
 

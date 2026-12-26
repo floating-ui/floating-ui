@@ -411,6 +411,50 @@ describe.runIf(inBrowser)('layoutShift after the reference resizes', () => {
     cleanup();
   });
 
+  describe('clipped reference', () => {
+    let wrapper: HTMLElement;
+
+    beforeEach(() => {
+      wrapper = document.createElement('div');
+      wrapper.style.overflow = 'hidden';
+      spacer.before(wrapper);
+      wrapper.append(spacer, reference);
+    });
+
+    afterEach(() => {
+      wrapper.remove();
+    });
+
+    test('does not run extra updates when it is partially clipped', async () => {
+      wrapper.style.width = '50px';
+      const {update, cleanup} = await setup(shown);
+
+      reference.style.height = '60px';
+      await frames(10);
+      // The resize, and the extra pass that follows it.
+      expect(update).toHaveBeenCalledTimes(2);
+
+      cleanup();
+    });
+
+    test('updates without a delay when it is revealed after a resize', async () => {
+      wrapper.style.height = '10px';
+      const {update, cleanup} = await setup(shown);
+
+      reference.style.height = '110px';
+      await frames(10);
+      update.mockClear();
+
+      spacer.style.height = '0px';
+      wrapper.style.height = '200px';
+      // Well before the one second retry for clipped references.
+      await frames(10);
+      expect(update).toHaveBeenCalled();
+
+      cleanup();
+    });
+  });
+
   test('does not update after cleanup is called by the update for a layout shift', async () => {
     const {update, cleanup} = await setup(shown);
     update.mockImplementation(cleanup);
