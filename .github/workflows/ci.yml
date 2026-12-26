@@ -10,7 +10,7 @@ jobs:
     name: Linting and type checking
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/typescript
 
@@ -18,7 +18,7 @@ jobs:
     name: Unit tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/unit
 
@@ -26,7 +26,7 @@ jobs:
     name: Functional tests
     runs-on: ubuntu-24.04 # Playwright 1.50 does not support ubuntu26.04-x64 yet
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/functional
 
@@ -34,7 +34,7 @@ jobs:
     name: Browser tests
     runs-on: ubuntu-24.04 # Playwright 1.50 does not support ubuntu26.04-x64 yet
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
       - run: npx playwright install --with-deps chromium
       - name: Run browser tests for @floating-ui/react
@@ -46,6 +46,6 @@ jobs:
     name: Publish canary packages
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/canary-publish
