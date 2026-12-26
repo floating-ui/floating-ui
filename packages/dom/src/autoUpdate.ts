@@ -203,6 +203,7 @@ export function autoUpdate(
   let floatingWidth = -1;
   let floatingHeight = -1;
   let reobserveAfterReferenceResize = false;
+  let floatingHidden = false;
 
   if (elementResize) {
     resizeObserver = new ResizeObserver((entries) => {
@@ -234,10 +235,36 @@ export function autoUpdate(
 
         floatingWidth = width;
         floatingHeight = height;
+
+        // A `display: none` floating element reports 0×0 and has no client
+        // rects; a visible 0×0 element still has a client rect, so both
+        // conditions are required to tell them apart.
+        floatingHidden =
+          width === 0 && height === 0 && floating.getClientRects().length === 0;
       });
 
       if (!changed) {
         return;
+      }
+
+      // A hidden floating element (`display: none`, e.g. at the end of an
+      // exit transition) has no position to compute, and hiding it is a
+      // size change, so it would otherwise run one last update. With React
+      // adapters that update ends in a `flushSync` state update inside this
+      // callback, which the browser reports as a "ResizeObserver loop".
+      // The observer stays attached, so becoming visible again (a size
+      // change from 0×0) still triggers an update. The hidden state is
+      // kept between deliveries, so a reference resize while the floating
+      // element is hidden does not run an update either.
+      if (floatingHidden) {
+        // Showing the element again at 0×0 produces no floating entry (its
+        // size did not change), so the cached state can be stale by the
+        // time the reference resizes. Re-check for a client rect, which a
+        // visible 0×0 element has and a `display: none` one does not.
+        floatingHidden = !floating || floating.getClientRects().length === 0;
+        if (floatingHidden) {
+          return;
+        }
       }
 
       if (resizeObserver && floating) {

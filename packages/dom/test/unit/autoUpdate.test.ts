@@ -276,6 +276,67 @@ describe.runIf(inBrowser)('elementResize', () => {
     cleanup();
   });
 
+  test('does not update when the floating element is hidden, but updates when it is shown again', async () => {
+    const update = vi.fn();
+    const cleanup = autoUpdate(reference, floating, update, {
+      ancestorScroll: false,
+      ancestorResize: false,
+      layoutShift: false,
+    });
+    await nextFrames(5);
+    update.mockClear();
+
+    // Hiding is a size change (50×50 → 0×0), but a hidden element has no
+    // position to compute.
+    floating.style.display = 'none';
+    await nextFrames(5);
+    expect(update).not.toHaveBeenCalled();
+
+    // A reference resize while the floating element is hidden must not
+    // run an update either.
+    reference.style.width = '200px';
+    await nextFrames(5);
+    expect(update).not.toHaveBeenCalled();
+    reference.style.width = '';
+
+    floating.style.display = '';
+    await nextFrames(5);
+    expect(update).toHaveBeenCalled();
+
+    cleanup();
+  });
+
+  test('updates on a reference resize after the floating element is shown again at 0×0', async () => {
+    const update = vi.fn();
+    const cleanup = autoUpdate(reference, floating, update, {
+      ancestorScroll: false,
+      ancestorResize: false,
+      layoutShift: false,
+    });
+    await nextFrames(5);
+    update.mockClear();
+
+    floating.style.display = 'none';
+    await nextFrames(5);
+    expect(update).not.toHaveBeenCalled();
+
+    // Showing it again at 0×0 is not a size change, so no floating
+    // `ResizeObserver` entry reports that it is visible again.
+    floating.style.width = '0px';
+    floating.style.height = '0px';
+    floating.style.display = '';
+    await nextFrames(5);
+    expect(update).not.toHaveBeenCalled();
+
+    // The next reference resize must not be suppressed by the stale
+    // hidden state.
+    reference.style.width = '200px';
+    await nextFrames(5);
+    expect(update).toHaveBeenCalled();
+
+    cleanup();
+  });
+
   test('does not update while neither element resizes', async () => {
     const update = computeWith([
       size({
