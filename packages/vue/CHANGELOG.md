@@ -1,5 +1,11 @@
 # @floating-ui/vue
 
+## 2.0.3
+
+### Patch Changes
+
+- Update dependencies: `@floating-ui/dom@1.8.2`
+
 ## 2.0.2
 
 ### Patch Changes
