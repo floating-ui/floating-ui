@@ -1,5 +1,11 @@
 # @floating-ui/dom
 
+## 1.8.2
+
+### Patch Changes
+
+- fix(autoUpdate): detect layout shifts after the reference is resized, including when it was initially empty or hidden, and stop observing when an update calls cleanup
+
 ## 1.8.1
 
 ### Patch Changes
