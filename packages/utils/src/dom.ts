@@ -128,7 +128,9 @@ export function isContainingBlock(
 export function getContainingBlock(element: Element): HTMLElement | null {
   let currentNode: Node | null = getParentNode(element);
 
-  while (isHTMLElement(currentNode) && !isLastTraversableNode(currentNode)) {
+  // Stop at `<html>`, not `<body>`: a `<body>` with e.g. `transform` is the
+  // containing block of its fixed descendants.
+  while (isHTMLElement(currentNode) && getNodeName(currentNode) !== 'html') {
     if (isContainingBlock(currentNode)) {
       return currentNode;
     } else if (isTopLayer(currentNode)) {
