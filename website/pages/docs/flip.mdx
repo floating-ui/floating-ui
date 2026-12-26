@@ -438,11 +438,15 @@ In the above example, if `placement{:.key}` is set to
 </div>
 
 <Notice gap="above">
-  The options `flipAlignment{:.key}` and
-  `fallbackAxisSideDirection{:.key}` no longer have an effect if
-  this option is explicitly specified, as they are only shortcuts to
-  create a computed list of fallback placements. To ensure your
-  explicit list is preferred, they will be ignored.
+  When you provide `fallbackPlacements{:.key}`, only the initial
+  placement and the entries in your array are candidates. An empty
+  array means no fallback candidates. `flipAlignment{:.key}` and
+  `fallbackAxisSideDirection{:.key}` do not add to or reorder the
+  array.
+
+  If none of the tried placements fit, `fallbackAxisSideDirection{:.key}`
+  can still affect which placements `'bestFit'{:js}` considers.
+  Leave it at `'none'{:js}` to avoid this directional bias.
 </Notice>
 
 <Notice title="Recommended reading" gap="above">
