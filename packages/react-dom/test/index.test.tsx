@@ -1,4 +1,11 @@
-import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from '@testing-library/react';
 import * as React from 'react';
 import {vi} from 'vitest';
 
@@ -481,6 +488,44 @@ test('a child calling `update` in a layout effect uses the latest config', async
   await act(async () => {});
 
   expect(screen.getByTestId('floating')).toHaveAttribute('data-y', '20');
+
+  cleanup();
+});
+
+test('a late update cannot overwrite a newer position', async () => {
+  const finish: Array<(x: number) => void> = [];
+  const middleware: Middleware = {
+    name: 'delayed',
+    fn: () =>
+      new Promise<{x: number}>((resolve) => {
+        finish.push((x) => resolve({x}));
+      }),
+  };
+  const elements = {
+    reference: document.createElement('button'),
+    floating: document.createElement('div'),
+  };
+  const {result} = renderHook(() =>
+    useFloating({elements, middleware: [middleware]}),
+  );
+
+  await act(async () => {});
+  await act(async () => {
+    result.current.update();
+    result.current.update();
+  });
+
+  // A pending third update should not prevent the second from making progress.
+  await act(async () => finish[1](20));
+  expect(result.current.x).toBe(20);
+  await act(async () => finish[0](10));
+  expect(result.current.x).toBe(20);
+
+  // An unchanged result still supersedes older requests.
+  await act(async () => result.current.update());
+  await act(async () => finish[3](20));
+  await act(async () => finish[2](30));
+  expect(result.current.x).toBe(20);
 
   cleanup();
 });
