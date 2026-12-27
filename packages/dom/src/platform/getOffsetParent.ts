@@ -2,6 +2,7 @@ import {
   getComputedStyle,
   getContainingBlock,
   getDocumentElement,
+  getNodeName,
   getParentNode,
   getWindow,
   isContainingBlock,
@@ -56,10 +57,20 @@ export function getOffsetParent(
   }
 
   if (!isHTMLElement(element)) {
+    const isFixed = getComputedStyle(element).position === 'fixed';
     let svgOffsetParent = getParentNode(element);
-    while (svgOffsetParent && !isLastTraversableNode(svgOffsetParent)) {
-      if (isElement(svgOffsetParent) && !isStaticPositioned(svgOffsetParent)) {
+    while (
+      isElement(svgOffsetParent) &&
+      getNodeName(svgOffsetParent) !== 'html'
+    ) {
+      if (
+        (!isFixed && !isStaticPositioned(svgOffsetParent)) ||
+        (isHTMLElement(svgOffsetParent) && isContainingBlock(svgOffsetParent))
+      ) {
         return svgOffsetParent;
+      }
+      if (isTopLayer(svgOffsetParent)) {
+        return win;
       }
       svgOffsetParent = getParentNode(svgOffsetParent);
     }
