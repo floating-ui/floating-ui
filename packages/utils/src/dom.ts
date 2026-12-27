@@ -119,7 +119,10 @@ export function isContainingBlock(
     isNotNone(css.scale) ||
     isNotNone(css.rotate) ||
     isNotNone(css.perspective) ||
-    (!isWebKit() && (isNotNone(css.backdropFilter) || isNotNone(css.filter))) ||
+    // Safari < 26 doesn't create a containing block for `filter`. `anchor-name`
+    // shipped in the same version as the fix.
+    ((isNotNone(css.backdropFilter) || isNotNone(css.filter)) &&
+      (!isWebKit() || CSS.supports('anchor-name', '--a'))) ||
     willChangeRe.test(css.willChange || '') ||
     containRe.test(css.contain || '')
   );
