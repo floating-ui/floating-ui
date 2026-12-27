@@ -130,4 +130,132 @@ describe('inline', () => {
     expect(x).toBe(25);
     expect(y).toBe(20);
   });
+
+  test('preserves an element reference as contextElement when resetting rects', async () => {
+    const reference = {id: 'span-in-iframe'};
+    const seenContextElements: Array<unknown> = [];
+
+    const {x, y} = await computePosition(
+      reference,
+      {},
+      {
+        platform: {
+          getElementRects: ({reference: ref}: any) => {
+            const contextElement = ref === reference ? ref : ref.contextElement;
+            seenContextElements.push(contextElement);
+            const rect = ref.getBoundingClientRect?.() ?? {
+              x: 10,
+              y: 20,
+              width: 100,
+              height: 40,
+            };
+            const iframeOffset = contextElement === reference ? 200 : 0;
+            return {
+              reference: {
+                x: rect.x + iframeOffset,
+                y: rect.y + iframeOffset,
+                width: rect.width,
+                height: rect.height,
+              },
+              floating: {x: 0, y: 0, width: 50, height: 50},
+            };
+          },
+          getDimensions: () => ({width: 50, height: 50}),
+          getClientRects: () => [
+            rectToClientRect({x: 10, y: 20, width: 100, height: 20}),
+            rectToClientRect({x: 10, y: 40, width: 40, height: 20}),
+          ],
+          isElement: (el: unknown) => el === reference,
+        } as unknown as Platform,
+        middleware: [inline()],
+      },
+    );
+
+    expect(seenContextElements).toEqual([reference, reference, reference]);
+    // Bottom placement centers on the last line rect (x: 10..50, bottom: 60)
+    // plus the 200px iframe offset.
+    expect(x).toBe(205);
+    expect(y).toBe(260);
+  });
+
+  test('preserves contextElement from a virtual reference when resetting rects', async () => {
+    const contextElement = {id: 'span-in-iframe'};
+    const virtualReference = {
+      contextElement,
+      getBoundingClientRect: () =>
+        rectToClientRect({x: 10, y: 20, width: 100, height: 40}),
+    };
+    const seenContextElements: Array<unknown> = [];
+
+    const {x, y} = await computePosition(
+      virtualReference,
+      {},
+      {
+        platform: {
+          getElementRects: ({reference: ref}: any) => {
+            seenContextElements.push(ref.contextElement);
+            const rect = ref.getBoundingClientRect();
+            const iframeOffset =
+              ref.contextElement === contextElement ? 150 : 0;
+            return {
+              reference: {
+                x: rect.x + iframeOffset,
+                y: rect.y + iframeOffset,
+                width: rect.width,
+                height: rect.height,
+              },
+              floating: {x: 0, y: 0, width: 50, height: 50},
+            };
+          },
+          getDimensions: () => ({width: 50, height: 50}),
+          getClientRects: () => [
+            rectToClientRect({x: 10, y: 20, width: 100, height: 20}),
+            rectToClientRect({x: 10, y: 40, width: 40, height: 20}),
+          ],
+          isElement: (el: unknown) => el === contextElement,
+        } as unknown as Platform,
+        middleware: [inline()],
+      },
+    );
+
+    expect(seenContextElements).toEqual([
+      contextElement,
+      contextElement,
+      contextElement,
+    ]);
+    expect(x).toBe(155);
+    expect(y).toBe(210);
+  });
+
+  test('prefers the element reference over a shadowed contextElement property', async () => {
+    const shadowedControl = {id: 'named-input'};
+    const formReference = {contextElement: shadowedControl};
+    let resetContextElement: unknown;
+
+    await computePosition(
+      formReference,
+      {},
+      {
+        platform: {
+          getElementRects: ({reference: ref}: any) => {
+            if (ref !== formReference) {
+              resetContextElement = ref.contextElement;
+            }
+            return {
+              reference: {x: 0, y: 0, width: 100, height: 20},
+              floating: {x: 0, y: 0, width: 50, height: 50},
+            };
+          },
+          getDimensions: () => ({width: 50, height: 50}),
+          getClientRects: () => [
+            rectToClientRect({x: 0, y: 0, width: 100, height: 20}),
+          ],
+          isElement: (el: unknown) => el === formReference,
+        } as unknown as Platform,
+        middleware: [inline()],
+      },
+    );
+
+    expect(resetContextElement).toBe(formReference);
+  });
 });
