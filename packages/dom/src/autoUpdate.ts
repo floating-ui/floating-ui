@@ -211,9 +211,11 @@ export function autoUpdate(
         ]
       : [];
 
+  // Keep the listeners independent when callers share an update callback.
+  const onAncestorChange = () => update();
   ancestors.forEach((ancestor) => {
-    ancestorScroll && ancestor.addEventListener('scroll', update);
-    ancestorResize && ancestor.addEventListener('resize', update);
+    ancestorScroll && ancestor.addEventListener('scroll', onAncestorChange);
+    ancestorResize && ancestor.addEventListener('resize', onAncestorChange);
   });
 
   const resetOrStopMove =
@@ -314,8 +316,10 @@ export function autoUpdate(
 
   return () => {
     ancestors.forEach((ancestor) => {
-      ancestorScroll && ancestor.removeEventListener('scroll', update);
-      ancestorResize && ancestor.removeEventListener('resize', update);
+      ancestorScroll &&
+        ancestor.removeEventListener('scroll', onAncestorChange);
+      ancestorResize &&
+        ancestor.removeEventListener('resize', onAncestorChange);
     });
 
     resetOrStopMove?.(true);

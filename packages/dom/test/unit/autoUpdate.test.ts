@@ -1,7 +1,12 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 
-import {autoUpdate} from '../../src/autoUpdate';
-import {computePosition, flip, size, type Middleware} from '../../src';
+import {
+  autoUpdate,
+  computePosition,
+  flip,
+  size,
+  type Middleware,
+} from '../../src';
 
 // `autoUpdate` depends on real `IntersectionObserver`/`ResizeObserver` and
 // layout, so these assertions only run in the browser test environment
@@ -42,6 +47,34 @@ test('cleans up when animation frames and observers are unavailable', () => {
     vi.unstubAllGlobals();
   }
 });
+
+test.each(['scroll', 'resize'])(
+  'keeps the shared update callback listening for %s after one cleanup',
+  (eventType) => {
+    const otherFloating = document.createElement('div');
+    document.body.append(otherFloating);
+    const update = vi.fn();
+    const options = {elementResize: false, layoutShift: false};
+    const cleanup = autoUpdate(reference, floating, update, options);
+    const otherCleanup = autoUpdate(reference, otherFloating, update, options);
+
+    try {
+      cleanup();
+      update.mockClear();
+      window.dispatchEvent(new Event(eventType));
+      expect(update).toHaveBeenCalledTimes(1);
+
+      otherCleanup();
+      update.mockClear();
+      window.dispatchEvent(new Event(eventType));
+      expect(update).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      otherCleanup();
+      otherFloating.remove();
+    }
+  },
+);
 
 test('stops measuring when the animation-frame update removes the floating element', () => {
   vi.useFakeTimers({toFake: ['requestAnimationFrame', 'cancelAnimationFrame']});
