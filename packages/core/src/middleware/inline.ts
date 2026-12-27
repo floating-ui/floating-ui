@@ -85,6 +85,7 @@ export const inline = (
     // padding of 2 seems to handle this issue.
     const {padding = 2, x, y} = evaluate(options, state);
 
+    const paddingObject = getPaddingObject(padding);
     const nativeClientRects = Array.from(
       (await platform.getClientRects?.(elements.reference)) || [],
     );
@@ -98,7 +99,6 @@ export const inline = (
 
     const clientRects = getRectsByLine(nativeClientRects);
     const fallback = getBoundingRect(nativeClientRects);
-    const paddingObject = getPaddingObject(padding);
 
     function getBoundingClientRect() {
       // There are two rects and they are disjoined.
@@ -161,19 +161,12 @@ export const inline = (
       strategy,
     });
 
-    if (
-      rects.reference.x !== resetRects.reference.x ||
-      rects.reference.y !== resetRects.reference.y ||
-      rects.reference.width !== resetRects.reference.width ||
-      rects.reference.height !== resetRects.reference.height
-    ) {
-      return {
-        reset: {
-          rects: resetRects,
-        },
-      };
-    }
+    const hasChanged = (['x', 'y', 'width', 'height'] as const).some(
+      (key) => rects.reference[key] !== resetRects.reference[key],
+    );
 
-    return {};
+    return {
+      reset: hasChanged && {rects: resetRects},
+    };
   },
 });

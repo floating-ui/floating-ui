@@ -14,6 +14,18 @@ test('polyfill', () => {
 const inBrowser = typeof IntersectionObserver === 'function';
 
 test.runIf(inBrowser)(
+  'walks a deep tree without exhausting the call stack',
+  async () => {
+    let floating = document.createElement('div');
+    for (let i = 0; i < 18000; i++) {
+      floating = floating.appendChild(document.createElement('div'));
+    }
+    floating.style.position = 'fixed';
+    expect(await platform.getOffsetParent(floating)).toBe(window);
+  },
+);
+
+test.runIf(inBrowser)(
   'finds the containing block outside a form with a control named parentNode',
   async () => {
     const container = document.createElement('div');

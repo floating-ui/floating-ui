@@ -1,13 +1,14 @@
 import {
+  type Axis,
   type Coords,
   clamp,
   evaluate,
-  getOppositeAxis,
   getSide,
   getSideAxis,
+  min,
 } from '@floating-ui/utils';
 
-import {originSides} from '../constants';
+import {axisProps} from '../constants';
 import type {DetectOverflowOptions} from '../detectOverflow';
 import type {Derivable, Middleware, MiddlewareState} from '../types';
 
@@ -52,7 +53,7 @@ export const shift = (
     const {
       mainAxis: checkMainAxis = true,
       crossAxis: checkCrossAxis = false,
-      limiter = {fn: ({x, y}: Coords) => ({x, y})},
+      limiter,
       ...detectOverflowOptions
     } = evaluate(options, state);
 
@@ -60,42 +61,33 @@ export const shift = (
       state,
       detectOverflowOptions,
     );
-    const crossAxis = getSideAxis(placement);
-    const mainAxis = getOppositeAxis(crossAxis);
+    const sideAxis = getSideAxis(placement);
+    const coords = {x, y};
+    const enabled = {} as {[key in Axis]: boolean};
 
-    let mainAxisCoord = state[mainAxis];
-    let crossAxisCoord = state[crossAxis];
+    for (const axis of ['x', 'y'] as const) {
+      const [, minSide, maxSide] = axisProps[axis];
+      const coord = coords[axis];
 
-    const clampCoord = (axis: 'x' | 'y', coord: number) =>
-      clamp(
-        coord + overflow[axis === 'y' ? 'top' : 'left'],
-        coord,
-        coord - overflow[axis === 'y' ? 'bottom' : 'right'],
-      );
+      enabled[axis] = axis === sideAxis ? checkCrossAxis : checkMainAxis;
 
-    if (checkMainAxis) {
-      mainAxisCoord = clampCoord(mainAxis, mainAxisCoord);
+      if (enabled[axis]) {
+        coords[axis] = clamp(
+          coord + overflow[minSide],
+          coord,
+          coord - overflow[maxSide],
+        );
+      }
     }
 
-    if (checkCrossAxis) {
-      crossAxisCoord = clampCoord(crossAxis, crossAxisCoord);
-    }
-
-    const limitedCoords = limiter.fn({
-      ...state,
-      [mainAxis]: mainAxisCoord,
-      [crossAxis]: crossAxisCoord,
-    });
+    const limitedCoords = limiter ? limiter.fn({...state, ...coords}) : coords;
 
     return {
       ...limitedCoords,
       data: {
         x: limitedCoords.x - x,
         y: limitedCoords.y - y,
-        enabled: {
-          [mainAxis]: checkMainAxis,
-          [crossAxis]: checkCrossAxis,
-        },
+        enabled,
       },
     };
   },
@@ -146,7 +138,7 @@ export const limitShift = (
 } => ({
   options,
   fn(state) {
-    const {placement, rects, middlewareData} = state;
+    const {x, y, placement, rects, middlewareData} = state;
 
     const {
       offset = 0,
@@ -154,53 +146,37 @@ export const limitShift = (
       crossAxis: checkCrossAxis = true,
     } = evaluate(options, state);
 
-    const crossAxis = getSideAxis(placement);
-    const mainAxis = getOppositeAxis(crossAxis);
-
-    let mainAxisCoord = state[mainAxis];
-    let crossAxisCoord = state[crossAxis];
-
     const rawOffset = evaluate(offset, state);
     const {mainAxis: mainAxisOffset = 0, crossAxis: crossAxisOffset = 0} =
       typeof rawOffset === 'number' ? {mainAxis: rawOffset} : rawOffset;
 
-    if (checkMainAxis) {
-      const len = mainAxis === 'y' ? 'height' : 'width';
-      const limitMin =
-        rects.reference[mainAxis] - rects.floating[len] + mainAxisOffset;
-      const limitMax =
-        rects.reference[mainAxis] + rects.reference[len] - mainAxisOffset;
+    const sideAxis = getSideAxis(placement);
+    const coords = {x, y};
 
-      if (mainAxisCoord < limitMin) {
-        mainAxisCoord = limitMin;
-      } else if (mainAxisCoord > limitMax) {
-        mainAxisCoord = limitMax;
+    for (const axis of ['x', 'y'] as const) {
+      const isSideAxis = axis === sideAxis;
+
+      if (isSideAxis ? checkCrossAxis : checkMainAxis) {
+        const [length, originSide] = axisProps[axis];
+        const {reference, floating} = rects;
+        // `offset()` moved the floating element away from the reference, so the
+        // limit on that side moves along with it.
+        const sideOffset = middlewareData.offset?.[axis] || 0;
+        const [minOffset, maxOffset] = !isSideAxis
+          ? [mainAxisOffset, -mainAxisOffset]
+          : getSide(placement) === originSide
+            ? [sideOffset, -crossAxisOffset]
+            : [crossAxisOffset, sideOffset];
+        const limitMin = reference[axis] - floating[length] + minOffset;
+        const limitMax = reference[axis] + reference[length] + maxOffset;
+
+        // Not `clamp()`: a large offset can invert the limits, and `clamp()` would
+        // then always return the min limit.
+        coords[axis] =
+          coords[axis] < limitMin ? limitMin : min(coords[axis], limitMax);
       }
     }
 
-    if (checkCrossAxis) {
-      const len = mainAxis === 'y' ? 'width' : 'height';
-      const isOriginSide = originSides.has(getSide(placement));
-      const offsetData = middlewareData.offset?.[crossAxis] || 0;
-      const limitMin =
-        rects.reference[crossAxis] -
-        rects.floating[len] +
-        (isOriginSide ? offsetData : crossAxisOffset);
-      const limitMax =
-        rects.reference[crossAxis] +
-        rects.reference[len] +
-        (isOriginSide ? -crossAxisOffset : offsetData);
-
-      if (crossAxisCoord < limitMin) {
-        crossAxisCoord = limitMin;
-      } else if (crossAxisCoord > limitMax) {
-        crossAxisCoord = limitMax;
-      }
-    }
-
-    return {
-      [mainAxis]: mainAxisCoord,
-      [crossAxis]: crossAxisCoord,
-    } as Coords;
+    return coords;
   },
 });

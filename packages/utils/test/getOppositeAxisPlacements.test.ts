@@ -279,3 +279,13 @@ describe('rtl', () => {
     ]);
   });
 });
+
+test('`none` has the same order as `end`', () => {
+  for (const placement of ['top', 'left', 'bottom-start'] as const) {
+    for (const rtl of [false, true]) {
+      expect(getOppositeAxisPlacements(placement, true, 'none', rtl)).toEqual(
+        getOppositeAxisPlacements(placement, true, 'end', rtl),
+      );
+    }
+  }
+});

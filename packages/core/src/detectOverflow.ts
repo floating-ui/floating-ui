@@ -1,6 +1,7 @@
 import type {Padding, SideObject} from '@floating-ui/utils';
 import {evaluate, getPaddingObject, rectToClientRect} from '@floating-ui/utils';
 
+import {axisProps} from './constants';
 import type {
   Boundary,
   Derivable,
@@ -55,16 +56,20 @@ export async function detectOverflow(
   const {
     boundary = 'clippingAncestors',
     rootBoundary = 'viewport',
-    elementContext = 'floating',
-    altBoundary = false,
+    elementContext,
+    altBoundary,
     padding = 0,
   } = evaluate(options, state);
 
-  const paddingObject = getPaddingObject(padding);
-  const altContext = elementContext === 'floating' ? 'reference' : 'floating';
-  const element = elements[altBoundary ? altContext : elementContext];
+  // Snapshot the padding before async measurements, since concurrent calls
+  // can share a mutable padding object. Reuse the copy for the result.
+  const overflow = getPaddingObject(padding);
+  const isFloatingContext = elementContext !== 'reference';
+  const element =
+    elements[isFloatingContext === !altBoundary ? 'floating' : 'reference'];
 
-  const clippingClientRect = rectToClientRect(
+  // Copy it, since a custom platform can reuse the object for the next rect.
+  const clippingRect = rectToClientRect(
     await platform.getClippingRect({
       element:
         (await platform.isElement?.(element)) ?? true
@@ -77,50 +82,41 @@ export async function detectOverflow(
     }),
   );
 
-  const rect =
-    elementContext === 'floating'
-      ? {x, y, width: rects.floating.width, height: rects.floating.height}
-      : rects.reference;
-
+  const rect = isFloatingContext
+    ? {x, y, width: rects.floating.width, height: rects.floating.height}
+    : rects.reference;
   const offsetParent = await platform.getOffsetParent?.(elements.floating);
-
-  const elementClientRect = rectToClientRect(
-    platform.convertOffsetParentRelativeRectToViewportRelativeRect
-      ? await platform.convertOffsetParentRelativeRectToViewportRelativeRect({
-          elements,
-          rect,
-          offsetParent,
-          strategy,
-        })
-      : rect,
+  const elementRect = rectToClientRect(
+    (await platform.convertOffsetParentRelativeRectToViewportRelativeRect?.({
+      elements,
+      rect,
+      offsetParent,
+      strategy,
+    })) || rect,
   );
 
   // A zero-length axis carries no scale, so fall back to the other one: CSS
   // zoom is uniform, and that is the only scaling a Window offsetParent has.
-  const scaleX = rect.width ? elementClientRect.width / rect.width : 0;
-  const scaleY = rect.height ? elementClientRect.height / rect.height : 0;
+  const scaleX = rect.width ? elementRect.width / rect.width : 0;
+  const scaleY = rect.height ? elementRect.height / rect.height : 0;
   const offsetScale = ((await platform.isElement?.(offsetParent)) &&
     (await platform.getScale?.(offsetParent))) || {
     x: scaleX || scaleY || 1,
     y: scaleY || scaleX || 1,
   };
 
-  return {
-    top:
-      (clippingClientRect.top - elementClientRect.top + paddingObject.top) /
-      offsetScale.y,
-    bottom:
-      (elementClientRect.bottom -
-        clippingClientRect.bottom +
-        paddingObject.bottom) /
-      offsetScale.y,
-    left:
-      (clippingClientRect.left - elementClientRect.left + paddingObject.left) /
-      offsetScale.x,
-    right:
-      (elementClientRect.right -
-        clippingClientRect.right +
-        paddingObject.right) /
-      offsetScale.x,
-  };
+  for (const axis of ['y', 'x'] as const) {
+    const [length, minSide, maxSide] = axisProps[axis];
+    overflow[minSide] =
+      (clippingRect[axis] - elementRect[axis] + overflow[minSide]) /
+      offsetScale[axis];
+    overflow[maxSide] =
+      (elementRect[axis] +
+        elementRect[length] -
+        (clippingRect[axis] + clippingRect[length]) +
+        overflow[maxSide]) /
+      offsetScale[axis];
+  }
+
+  return overflow;
 }

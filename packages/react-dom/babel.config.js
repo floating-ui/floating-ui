@@ -1,3 +1,7 @@
 module.exports = {
-  presets: [['@babel/env', {loose: true}], '@babel/typescript', '@babel/react'],
+  presets: [
+    ['@babel/env', {loose: true, bugfixes: true}],
+    '@babel/typescript',
+    '@babel/react',
+  ],
 };
