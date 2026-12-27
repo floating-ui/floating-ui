@@ -1,18 +1,7 @@
 import type {Elements, Rect, Strategy} from '@floating-ui/core';
-import {createCoords} from '@floating-ui/utils';
-import {
-  getDocumentElement,
-  getNodeName,
-  getNodeScroll,
-  isElement,
-  isHTMLElement,
-  isOverflowElement,
-} from '@floating-ui/utils/dom';
+import {getDocumentElement} from '@floating-ui/utils/dom';
 
-import {getBoundingClientRect} from '../utils/getBoundingClientRect';
-import {getCurrentCSSZoom} from '../utils/getCurrentCSSZoom';
-import {getScale} from './getScale';
-import {getHTMLOffset} from '../utils/getHTMLOffset';
+import {getOffsetSpace} from '../utils/getOffsetSpace';
 
 export function convertOffsetParentRelativeRectToViewportRelativeRect({
   elements,
@@ -25,56 +14,20 @@ export function convertOffsetParentRelativeRectToViewportRelativeRect({
   offsetParent: Element | Window;
   strategy: Strategy;
 }): Rect {
-  const isFixed = strategy === 'fixed';
-  const documentElement = getDocumentElement(offsetParent);
-
-  if (offsetParent === documentElement) {
+  if (offsetParent === getDocumentElement(offsetParent)) {
     return rect;
   }
 
-  let scroll = {scrollLeft: 0, scrollTop: 0};
-  let scale = createCoords(1);
-  let offsetX = 0;
-  let offsetY = 0;
-  const isOffsetParentAnHTMLElement = isHTMLElement(offsetParent);
-
-  if (isOffsetParentAnHTMLElement || !isFixed) {
-    if (
-      getNodeName(offsetParent) !== 'body' ||
-      isOverflowElement(documentElement)
-    ) {
-      scroll = getNodeScroll(offsetParent);
-    }
-
-    if (isOffsetParentAnHTMLElement) {
-      const offsetRect = getBoundingClientRect(offsetParent);
-      scale = getScale(offsetParent);
-      offsetX = offsetRect.x + offsetParent.clientLeft * scale.x;
-      offsetY = offsetRect.y + offsetParent.clientTop * scale.y;
-    }
-  }
-
-  const htmlOffset =
-    !isOffsetParentAnHTMLElement && !isFixed
-      ? getHTMLOffset(documentElement, scroll)
-      : createCoords(0);
-
-  if (!isElement(offsetParent) && elements) {
-    scale = createCoords(getCurrentCSSZoom(elements.floating));
-  }
+  const {x, y, scale} = getOffsetSpace(
+    offsetParent,
+    strategy,
+    elements?.floating,
+  );
 
   return {
     width: rect.width * scale.x,
     height: rect.height * scale.y,
-    x:
-      rect.x * scale.x -
-      scroll.scrollLeft * (isOffsetParentAnHTMLElement ? scale.x : 1) +
-      offsetX +
-      htmlOffset.x,
-    y:
-      rect.y * scale.y -
-      scroll.scrollTop * (isOffsetParentAnHTMLElement ? scale.y : 1) +
-      offsetY +
-      htmlOffset.y,
+    x: rect.x * scale.x + x,
+    y: rect.y * scale.y + y,
   };
 }

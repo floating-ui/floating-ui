@@ -57,7 +57,7 @@ test('unzoomed control', async ({page}) => {
 });
 
 // `zoom` on <html> renders identically to <body>, but takes a different path
-// through `getHTMLOffset()`, whose rect is read from the documentElement.
+// through `getOffsetSpace()`, whose rect is read from the documentElement.
 test('anchored with zoom 2 on html using the fixed strategy', async ({
   page,
 }) => {

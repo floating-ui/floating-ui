@@ -1,4 +1,4 @@
-import {platform} from '../../src';
+import {computePosition, flip, platform} from '../../src';
 
 test('polyfill', () => {
   const element = document.createElement('div');
@@ -22,6 +22,11 @@ test.runIf(inBrowser)(
     }
     floating.style.position = 'fixed';
     expect(await platform.getOffsetParent(floating)).toBe(window);
+    await expect(
+      computePosition(document.createElement('div'), floating, {
+        middleware: [flip()],
+      }),
+    ).resolves.toBeDefined();
   },
 );
 

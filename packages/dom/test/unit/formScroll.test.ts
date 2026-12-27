@@ -1,5 +1,5 @@
 import {vi} from 'vitest';
-import {autoUpdate} from '../../src';
+import {autoUpdate, computePosition} from '../../src';
 
 test.runIf(typeof IntersectionObserver === 'function')(
   'tracks outer scrolling when a form control shadows ownerDocument in an iframe',
@@ -35,6 +35,35 @@ test.runIf(typeof IntersectionObserver === 'function')(
     } finally {
       wrapper.remove();
       floating.remove();
+    }
+  },
+);
+
+test.runIf(typeof IntersectionObserver === 'function')(
+  'positions a floating form in its iframe when a control shadows ownerDocument',
+  async () => {
+    const frame = document.createElement('iframe');
+    frame.style.cssText =
+      'position:absolute;left:100px;top:200px;border:2px solid';
+    document.body.append(frame);
+    try {
+      const doc = frame.contentDocument!;
+      doc.body.innerHTML = `
+        <div style="position:relative">
+          <div style="position:absolute;left:40px;top:50px;width:60px;height:20px"></div>
+          <form style="position:absolute;width:60px;height:20px;margin:0">
+            <input name="ownerDocument">
+          </form>
+        </div>
+      `;
+      const reference = doc.querySelector('div > div')!;
+      const floating = doc.querySelector('form')!;
+      expect(await computePosition(reference, floating)).toMatchObject({
+        x: 40,
+        y: 70,
+      });
+    } finally {
+      frame.remove();
     }
   },
 );
