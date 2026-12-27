@@ -4,7 +4,6 @@ import * as ReactDOM from 'react-dom';
 import useModernLayoutEffect from 'use-isomorphic-layout-effect';
 
 import type {
-  ComputePositionConfig,
   ReferenceType,
   UseFloatingData,
   UseFloatingOptions,
@@ -71,46 +70,53 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
   const referenceRef = React.useRef<RT | null>(null);
   const floatingRef = React.useRef<HTMLElement | null>(null);
   const dataRef = React.useRef(data);
+  const updateIdRef = React.useRef(0);
+  const lastResolvedIdRef = React.useRef(0);
 
   const hasWhileElementsMounted = whileElementsMounted != null;
   const whileElementsMountedRef = useLatestRef(whileElementsMounted);
-  const platformRef = useLatestRef(platform);
-  const openRef = useLatestRef(open);
+  const configRef = useLatestRef({
+    placement,
+    strategy,
+    middleware: latestMiddleware,
+    ...(platform && {platform}),
+    open,
+  });
 
   const update = React.useCallback(() => {
     if (!referenceRef.current || !floatingRef.current) {
       return;
     }
 
-    const config: ComputePositionConfig = {
-      placement,
-      strategy,
-      middleware: latestMiddleware,
-    };
+    const updateId = ++updateIdRef.current;
+    computePosition(
+      referenceRef.current,
+      floatingRef.current,
+      configRef.current,
+    ).then((data) => {
+      // Async middleware can finish out of order. A pending update should
+      // still allow progress, but a newer result must never be overwritten.
+      if (!isMountedRef.current || updateId < lastResolvedIdRef.current) {
+        return;
+      }
+      lastResolvedIdRef.current = updateId;
 
-    if (platformRef.current) {
-      config.platform = platformRef.current;
-    }
-
-    computePosition(referenceRef.current, floatingRef.current, config).then(
-      (data) => {
-        const fullData = {
-          ...data,
-          // The floating element's position may be recomputed while it's closed
-          // but still mounted (such as when transitioning out). To ensure
-          // `isPositioned` will be `false` initially on the next open, avoid
-          // setting it to `true` when `open === false` (must be specified).
-          isPositioned: openRef.current !== false,
-        };
-        if (isMountedRef.current && !deepEqual(dataRef.current, fullData)) {
-          dataRef.current = fullData;
-          ReactDOM.flushSync(() => {
-            setData(fullData);
-          });
-        }
-      },
-    );
-  }, [latestMiddleware, placement, strategy, platformRef, openRef]);
+      const fullData = {
+        ...data,
+        // The floating element's position may be recomputed while it's closed
+        // but still mounted (such as when transitioning out). To ensure
+        // `isPositioned` will be `false` initially on the next open, avoid
+        // setting it to `true` when `open === false` (must be specified).
+        isPositioned: configRef.current.open !== false,
+      };
+      if (!deepEqual(dataRef.current, fullData)) {
+        dataRef.current = fullData;
+        ReactDOM.flushSync(() => {
+          setData(fullData);
+        });
+      }
+    });
+  }, [configRef]);
 
   useModernLayoutEffect(() => {
     if (open === false && dataRef.current.isPositioned) {
@@ -127,11 +133,13 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
     };
   }, []);
 
+  const skipConfigUpdateRef = React.useRef(false);
   useModernLayoutEffect(() => {
     if (referenceEl) referenceRef.current = referenceEl;
     if (floatingEl) floatingRef.current = floatingEl;
 
     if (referenceEl && floatingEl) {
+      skipConfigUpdateRef.current = true;
       if (whileElementsMountedRef.current) {
         return whileElementsMountedRef.current(referenceEl, floatingEl, update);
       }
@@ -144,6 +152,26 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
     update,
     whileElementsMountedRef,
     hasWhileElementsMounted,
+  ]);
+
+  // `update` reads the config from a ref so that changing it doesn't recreate
+  // `whileElementsMounted`. Recreating `autoUpdate` during a ResizeObserver
+  // delivery (e.g. a placement change after a flip) is reported as a loop.
+  // Run this effect on every setup as well, so the skip only applies to
+  // the commit that mounted the elements or restarted the subscription.
+  useModernLayoutEffect(() => {
+    if (referenceEl && floatingEl && !skipConfigUpdateRef.current) {
+      update();
+    }
+    skipConfigUpdateRef.current = false;
+  }, [
+    referenceEl,
+    floatingEl,
+    update,
+    hasWhileElementsMounted,
+    placement,
+    strategy,
+    latestMiddleware,
   ]);
 
   const refs = React.useMemo(

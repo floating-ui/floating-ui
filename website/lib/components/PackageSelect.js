@@ -83,12 +83,19 @@ const packageOptions = [
 
 const ReactPackageButton = forwardRef(
   function ReactPackageButton({package: pkg, ...props}, ref) {
-    const {packageContext, setPackageContext} = useAppContext();
+    const {
+      packageContext,
+      setPackageContext,
+      setIsPackageTooltipTouched,
+    } = useAppContext();
     return (
       <button
         role="radio"
         className="flex cursor-default items-center gap-1.5 rounded bg-rose-500 p-1 px-1.5 text-sm font-semibold text-white outline-transparent transition-colors hover:bg-rose-600 focus-visible:ring-4 focus-visible:ring-rose-500 focus-visible:ring-offset-transparent dark:bg-rose-500/90"
-        onClick={() => setPackageContext(pkg)}
+        onClick={() => {
+          setIsPackageTooltipTouched(true);
+          setPackageContext(pkg);
+        }}
         aria-checked={packageContext === pkg}
         ref={ref}
         {...props}
@@ -108,14 +115,14 @@ export function ReactSelect() {
   return (
     <Composite className="-mt-2 mb-4 flex gap-1" role="group">
       <CompositeItem
-        render={<ReactPackageButton package="react" />}
-      >
-        React (all features)
-      </CompositeItem>
-      <CompositeItem
         render={<ReactPackageButton package="react-dom" />}
       >
-        React DOM (only positioning)
+        React DOM (positioning)
+      </CompositeItem>
+      <CompositeItem
+        render={<ReactPackageButton package="react" />}
+      >
+        React (unmaintained)
       </CompositeItem>
     </Composite>
   );

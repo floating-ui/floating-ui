@@ -74,20 +74,29 @@ export function isTableElement(element: Element): boolean {
   return /^(table|td|th)$/.test(getNodeName(element));
 }
 
-export function isTopLayer(element: Element): boolean {
-  try {
-    if (element.matches(':popover-open')) {
-      return true;
-    }
-  } catch (_e) {
-    // no-op
-  }
+// Selectors the browser doesn't support throw, so they're removed after the
+// first failure rather than throwing on every call.
+const topLayerSelectors = [':popover-open', ':modal'];
 
-  try {
-    return element.matches(':modal');
-  } catch (_e) {
+export function isTopLayer(element: Element): boolean {
+  // A form control named `matches` shadows the method on its <form>. Bail
+  // before it throws, which would otherwise remove a supported selector.
+  if (typeof element.matches !== 'function') {
     return false;
   }
+
+  for (let i = 0; i < topLayerSelectors.length; ) {
+    try {
+      if (element.matches(topLayerSelectors[i])) {
+        return true;
+      }
+      i++;
+    } catch (_e) {
+      topLayerSelectors.splice(i, 1);
+    }
+  }
+
+  return false;
 }
 
 const willChangeRe = /transform|translate|scale|rotate|perspective|filter/;
@@ -110,7 +119,10 @@ export function isContainingBlock(
     isNotNone(css.scale) ||
     isNotNone(css.rotate) ||
     isNotNone(css.perspective) ||
-    (!isWebKit() && (isNotNone(css.backdropFilter) || isNotNone(css.filter))) ||
+    // Safari < 26 doesn't create a containing block for `filter`. `anchor-name`
+    // shipped in the same version as the fix.
+    ((isNotNone(css.backdropFilter) || isNotNone(css.filter)) &&
+      (!isWebKit() || CSS.supports('anchor-name', '--a'))) ||
     willChangeRe.test(css.willChange || '') ||
     containRe.test(css.contain || '')
   );
@@ -119,7 +131,9 @@ export function isContainingBlock(
 export function getContainingBlock(element: Element): HTMLElement | null {
   let currentNode: Node | null = getParentNode(element);
 
-  while (isHTMLElement(currentNode) && !isLastTraversableNode(currentNode)) {
+  // Stop at `<html>`, not `<body>`: a `<body>` with e.g. `transform` is the
+  // containing block of its fixed descendants.
+  while (isHTMLElement(currentNode) && getNodeName(currentNode) !== 'html') {
     if (isContainingBlock(currentNode)) {
       return currentNode;
     } else if (isTopLayer(currentNode)) {
@@ -190,7 +204,10 @@ export function getNearestOverflowAncestor(node: Node): HTMLElement {
   const parentNode = getParentNode(node);
 
   if (isLastTraversableNode(parentNode)) {
-    return (node.ownerDocument || (node as Document)).body;
+    return (
+      (node.ownerDocument || (node as Document)).body ||
+      getDocumentElement(node)
+    );
   }
 
   if (isHTMLElement(parentNode) && isOverflowElement(parentNode)) {
@@ -206,7 +223,9 @@ export function getOverflowAncestors(
   traverseIframes = true,
 ): OverflowAncestors {
   const scrollableAncestor = getNearestOverflowAncestor(node);
-  const isBody = scrollableAncestor === node.ownerDocument?.body;
+  const isBody =
+    scrollableAncestor === node.ownerDocument?.body ||
+    scrollableAncestor === getDocumentElement(node);
   const win = getWindow(scrollableAncestor);
 
   if (isBody) {
@@ -214,7 +233,10 @@ export function getOverflowAncestors(
     return list.concat(
       win,
       win.visualViewport || [],
-      isOverflowElement(scrollableAncestor) ? scrollableAncestor : [],
+      // A template content document has neither a body nor a document element.
+      scrollableAncestor && isOverflowElement(scrollableAncestor)
+        ? scrollableAncestor
+        : [],
       frameElement && traverseIframes ? getOverflowAncestors(frameElement) : [],
     );
   } else {

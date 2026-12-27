@@ -51,22 +51,23 @@ export function ViewportBoundary() {
   const shared = {
     strategy,
     whileElementsMounted: autoUpdate,
-    middleware: [
-      shift({crossAxis: true, rootBoundary}),
-      ...(bothEdges
-        ? [
-            size({
-              rootBoundary,
-              apply({availableWidth, elements}) {
-                elements.floating.style.maxWidth = `${availableWidth}px`;
-              },
-            }),
-          ]
-        : []),
-    ],
+    middleware: [shift({crossAxis: true, rootBoundary})],
   };
 
-  const left = useFloating({...shared, placement: 'bottom-start'});
+  const left = useFloating({
+    ...shared,
+    placement: 'bottom-start',
+    middleware: [
+      ...shared.middleware,
+      bothEdges &&
+        size({
+          rootBoundary,
+          apply({availableWidth, elements}) {
+            elements.floating.style.maxWidth = `${availableWidth}px`;
+          },
+        }),
+    ],
+  });
   const right = useFloating({...shared, placement: 'bottom-end'});
 
   useLayoutEffect(() => {
@@ -110,6 +111,10 @@ export function ViewportBoundary() {
               strategy,
             },
           ) as Box;
+          // The fixed outline already starts inside the left gutter.
+          if (gutter && bothEdges && boundary !== 'rect') {
+            clip.x -= document.documentElement.getBoundingClientRect().left;
+          }
         } catch {
           clip = null;
         }
@@ -124,7 +129,7 @@ export function ViewportBoundary() {
     tick();
     return () => cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [boundary, strategy, gutter]);
+  }, [boundary, strategy, gutter, bothEdges]);
 
   return (
     <>
@@ -251,6 +256,7 @@ export function ViewportBoundary() {
           top: left.y ?? 0,
           left: left.x ?? 0,
           width: bothEdges ? 2000 : 200,
+          maxWidth: bothEdges ? undefined : 'none',
           height: 44,
           boxSizing: 'border-box',
           border: '4px solid #facc15',

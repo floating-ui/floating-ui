@@ -12,7 +12,6 @@ import type {VirtualElement} from '../types';
 import {getDocumentElement} from '../platform/getDocumentElement';
 import {getBoundingClientRect} from './getBoundingClientRect';
 import {getCurrentCSSZoom} from './getCurrentCSSZoom';
-import {getWindowScrollBarX} from './getWindowScrollBarX';
 import {getHTMLOffset} from './getHTMLOffset';
 
 export function getRectRelativeToOffsetParent(
@@ -50,16 +49,9 @@ export function getRectRelativeToOffsetParent(
     }
   }
 
-  // If the <body> scrollbar appears on the left (e.g. RTL systems). Use
-  // Firefox with layout.scrollbar.side = 3 in about:config to test this.
-  if (!isOffsetParentAnHTMLElement) {
-    offsetX = getWindowScrollBarX(documentElement);
-  }
-
-  const htmlOffset =
-    !isOffsetParentAnHTMLElement && !isFixed
-      ? getHTMLOffset(documentElement, scroll)
-      : createCoords(0);
+  const htmlOffset = !isOffsetParentAnHTMLElement
+    ? getHTMLOffset(documentElement, scroll, isFixed)
+    : createCoords(0);
 
   // When the offsetParent is the Window, every term above is in viewport
   // pixels, but the coords are written as `left`/`top` on the floating element,

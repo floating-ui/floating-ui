@@ -231,4 +231,49 @@ export const MINI_SPONSORS = [
     url: 'https://discountagent.co.uk/',
     MemberId: 702065,
   },
+  {
+    logo: '/sponsors/noodlemag-uk.svg',
+    label: 'NoodleMagazine',
+    url: 'https://noodle-magazine.co.uk/',
+    MemberId: 873235,
+  },
+  {
+    logo: '/sponsors/sealed-rose.svg',
+    label: 'Sealed Rose - AI Deepfake Detector',
+    url: 'https://sealedrose.com/verify-video',
+    MemberId: 882753,
+  },
+  {
+    logo: '/sponsors/fastsocial.svg',
+    label: 'FastSocial',
+    url: 'https://fastsocial.co/',
+    MemberId: 884648,
+  },
+  {
+    logo: '/sponsors/backupdrill.svg',
+    label: 'BackupDrill - Supabase Backups with Restore Drills',
+    url: 'https://backupdrill.com/',
+    MemberId: 893380,
+  },
+  {
+    logo: '/sponsors/coinpop.svg',
+    label: 'CoinPop',
+    url: 'https://coinpopbit.com/',
+    MemberId: 903545,
+  },
+  {
+    logo: '/sponsors/freispace.svg',
+    label:
+      'freispace - Scheduling and resource management for post-production teams',
+    url: 'https://freispace.com',
+    MemberId: 906827,
+  },
+  {
+    // Sponsored below the Mini Sponsor tier amount, so it is listed manually
+    // until this date rather than matched against the Open Collective tier.
+    logo: '/sponsors/kea-home.svg',
+    label: 'KEA Home',
+    url: 'https://kea-home.com/',
+    expiresAt: '2026-09-26',
+  },
 ];

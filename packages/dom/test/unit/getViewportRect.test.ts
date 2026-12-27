@@ -24,6 +24,9 @@ interface Geometry {
   // this while leaving `clientWidth` at the full viewport width. In quirks
   // mode, both shrink.
   htmlBCRWidth?: number;
+  // The untransformed <html> layout width; equals `htmlBCRWidth` unless the
+  // <html> has a transform.
+  htmlOffsetWidth?: number;
   bodyClientWidth?: number;
   visualViewportWidth: number;
   visualViewportHeight?: number;
@@ -38,6 +41,7 @@ function mockViewport({
   htmlBCRLeft,
   htmlScrollLeft,
   htmlBCRWidth = htmlClientWidth,
+  htmlOffsetWidth = htmlBCRWidth,
   bodyClientWidth = htmlClientWidth,
   visualViewportWidth,
   visualViewportHeight = htmlClientHeight,
@@ -48,6 +52,7 @@ function mockViewport({
   vi.spyOn(html, 'clientWidth', 'get').mockReturnValue(htmlClientWidth);
   vi.spyOn(html, 'clientHeight', 'get').mockReturnValue(htmlClientHeight);
   vi.spyOn(html, 'scrollLeft', 'get').mockReturnValue(htmlScrollLeft);
+  vi.spyOn(html, 'offsetWidth', 'get').mockReturnValue(htmlOffsetWidth);
   vi.spyOn(html, 'getBoundingClientRect').mockReturnValue({
     left: htmlBCRLeft,
     top: 0,
@@ -74,7 +79,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   delete (document.body as any).currentCSSZoom;
+  delete (html as any).currentCSSZoom;
   html.style.scrollbarGutter = '';
+  html.style.marginLeft = '';
   mocks.isWebKit = false;
 });
 
@@ -111,6 +118,35 @@ test('caps a zoomed reserved gutter in CSS pixels', () => {
   });
   // The body's currentCSSZoom is cumulative, including both <html> and <body>
   // zoom, and matches the scale Chrome applies to the root gutter.
+  Object.defineProperty(document.body, 'currentCSSZoom', {
+    configurable: true,
+    value: 2,
+  });
+  html.style.scrollbarGutter = 'stable';
+
+  const rect = getViewportRect(html, 'absolute');
+
+  expect(rect.x).toBe(0);
+  expect(rect.width).toBe(870);
+});
+
+// `offsetWidth` is in the <html>'s own unzoomed pixels, so it must be scaled by
+// its zoom: at `html { zoom: 2 }` a 15 CSS px gutter paints 30px, leaving a
+// 435px layout width that the border box reports as 870px.
+test('scales the <html> layout width by its zoom', () => {
+  mockViewport({
+    htmlClientWidth: 900,
+    htmlClientHeight: 600,
+    htmlBCRLeft: 0,
+    htmlBCRWidth: 870,
+    htmlOffsetWidth: 435,
+    htmlScrollLeft: 0,
+    visualViewportWidth: 900,
+  });
+  Object.defineProperty(html, 'currentCSSZoom', {
+    configurable: true,
+    value: 2,
+  });
   Object.defineProperty(document.body, 'currentCSSZoom', {
     configurable: true,
     value: 2,
@@ -231,6 +267,27 @@ test('ignores a negative reserved width', () => {
   expect(rect.width).toBe(900);
 });
 
+// A scale transform on the <html> shrinks its border box without reserving
+// anything: with overlay scrollbars, `html { scrollbar-gutter: stable;
+// transform: scale(0.99) }` on a 900px viewport measures 891px.
+test('does not treat an <html> transform as a reserved gutter', () => {
+  mockViewport({
+    htmlClientWidth: 900,
+    htmlClientHeight: 600,
+    htmlBCRLeft: 0,
+    htmlBCRWidth: 891,
+    htmlOffsetWidth: 900,
+    htmlScrollLeft: 0,
+    visualViewportWidth: 900,
+  });
+  html.style.scrollbarGutter = 'stable';
+
+  const rect = getViewportRect(html, 'absolute');
+
+  expect(rect.x).toBe(0);
+  expect(rect.width).toBe(900);
+});
+
 // Safety cap: an implausibly large measurement is more likely to be unusual
 // styles than a scrollbar gutter, so it is ignored.
 test('caps an implausibly large reserved width', () => {
@@ -250,42 +307,91 @@ test('caps an implausibly large reserved width', () => {
   expect(rect.width).toBe(800);
 });
 
-// `scrollbar-gutter: stable both-edges` reserves a gutter on each inline edge,
-// which shifts the <html> origin right by the inline-start one. Floating
-// coordinates already inherit that shift. The complete reserved width must be
-// removed so the inline-end edge does not extend into its unpaintable gutter.
-test('accounts for the inline-end both-edges gutter', () => {
+// A classic scrollbar already reduces clientWidth by one gutter. The other
+// gutter still clips, and both edges stay in the same viewport coordinates.
+test.each([
+  {clientWidth: 900, mode: 'CSS1Compat', viewportWidth: 900},
+  {clientWidth: 885, mode: 'CSS1Compat', viewportWidth: 885},
+  {clientWidth: 870, mode: 'BackCompat', viewportWidth: 900},
+  {clientWidth: 870, mode: 'BackCompat', viewportWidth: 885},
+] as const)(
+  'accounts for both edges in $mode with client width $clientWidth and viewport width $viewportWidth',
+  ({clientWidth, mode, viewportWidth}) => {
+    mockViewport({
+      compatMode: mode,
+      htmlClientWidth: clientWidth,
+      htmlClientHeight: 600,
+      htmlBCRLeft: 15,
+      htmlBCRWidth: 870,
+      htmlScrollLeft: 0,
+      visualViewportWidth: viewportWidth,
+    });
+    vi.stubGlobal('innerWidth', 900);
+    html.style.scrollbarGutter = 'stable both-edges';
+
+    for (const boundary of ['viewport', 'layoutViewport'] as const) {
+      expect(getViewportRect(html, 'absolute', boundary)).toMatchObject({
+        x: 15,
+        width: 870,
+      });
+    }
+  },
+);
+
+test('does not treat a transformed root as a both-edges gutter', () => {
   mockViewport({
     htmlClientWidth: 900,
     htmlClientHeight: 600,
-    htmlBCRLeft: 15,
-    htmlBCRWidth: 870,
+    htmlBCRLeft: 9,
+    htmlBCRWidth: 882,
+    htmlOffsetWidth: 900,
     htmlScrollLeft: 0,
     visualViewportWidth: 900,
   });
+  vi.stubGlobal('innerWidth', 900);
   html.style.scrollbarGutter = 'stable both-edges';
 
-  const rect = getViewportRect(html, 'absolute');
-
-  expect(rect.x).toBe(0);
-  expect(rect.width).toBe(870);
+  expect(getViewportRect(html, 'fixed')).toMatchObject({x: 0, width: 900});
 });
 
-test('subtracts the remaining both-edges gutter with a scrollbar', () => {
+test.each([
+  {left: 8, layoutWidth: 884, x: 0, width: 900},
+  {left: 23, layoutWidth: 854, x: 15, width: 870},
+  {left: 38, layoutWidth: 824, x: 0, width: 900},
+])(
+  'bounds both gutters with a root margin and left edge at $left px',
+  ({left, layoutWidth, x, width}) => {
+    mockViewport({
+      htmlClientWidth: 900,
+      htmlClientHeight: 600,
+      htmlBCRLeft: left,
+      htmlBCRWidth: layoutWidth,
+      htmlScrollLeft: 0,
+      visualViewportWidth: 900,
+    });
+    vi.stubGlobal('innerWidth', 900);
+    html.style.marginLeft = '8px';
+    html.style.scrollbarGutter = 'stable both-edges';
+
+    expect(getViewportRect(html, 'fixed')).toMatchObject({x, width});
+  },
+);
+
+test('keeps both gutters in viewport coordinates when a quirks document scrolls', () => {
   mockViewport({
-    htmlClientWidth: 885,
+    compatMode: 'BackCompat',
+    htmlClientWidth: 870,
     htmlClientHeight: 600,
-    htmlBCRLeft: 15,
+    htmlBCRLeft: -55,
     htmlBCRWidth: 870,
     htmlScrollLeft: 0,
     visualViewportWidth: 885,
   });
+  vi.stubGlobal('innerWidth', 900);
+  vi.stubGlobal('scrollX', 70);
   html.style.scrollbarGutter = 'stable both-edges';
 
-  const rect = getViewportRect(html, 'absolute');
-
-  expect(rect.x).toBe(0);
-  expect(rect.width).toBe(870);
+  expect(getViewportRect(html, 'fixed')).toMatchObject({x: 15, width: 870});
 });
 
 // A left-side scrollbar (e.g. Firefox `layout.scrollbar.side`) shifts the

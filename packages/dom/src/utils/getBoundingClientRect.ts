@@ -22,16 +22,13 @@ export function getBoundingClientRect(
   const clientRect = element.getBoundingClientRect();
   const domElement = unwrapElement(element);
 
-  let scale = createCoords(1);
-  if (includeScale) {
-    if (offsetParent) {
-      if (isElement(offsetParent)) {
-        scale = getScale(offsetParent);
-      }
-    } else {
-      scale = getScale(element);
-    }
-  }
+  // A Window `offsetParent` has no scale. It must not reach `getScale`, which
+  // would read its `contextElement`: an element with that `id` is exposed as a
+  // named property on the Window.
+  const scale =
+    includeScale && (!offsetParent || isElement(offsetParent))
+      ? getScale(offsetParent || element)
+      : createCoords(1);
 
   const visualOffsets = shouldAddVisualOffsets(
     domElement,
@@ -71,8 +68,10 @@ export function getBoundingClientRect(
       width *= iframeScale.x;
       height *= iframeScale.y;
 
-      x += left;
-      y += top;
+      // The frame offsets are in viewport pixels. Convert them to the
+      // offset parent's scale just like the reference coordinates above.
+      x += left / scale.x;
+      y += top / scale.y;
 
       currentWin = getWindow(currentIFrame);
       currentIFrame = getFrameElement(currentWin);

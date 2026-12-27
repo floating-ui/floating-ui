@@ -1,8 +1,17 @@
-import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from '@testing-library/react';
 import * as React from 'react';
 import {vi} from 'vitest';
 
 import {
+  type Middleware,
+  type Placement,
   arrow,
   flip,
   hide,
@@ -262,6 +271,263 @@ describe('whileElementsMounted', () => {
 
     cleanup();
   });
+
+  test('only computes once when the arrow and popup mount together', async () => {
+    const apply = vi.fn();
+
+    function App({placement}: {placement: Placement}) {
+      const [arrowEl, setArrowEl] = React.useState<HTMLDivElement | null>(null);
+      const {refs} = useFloating({
+        placement,
+        middleware: [arrow({element: arrowEl}), size({apply})],
+      });
+      return (
+        <>
+          <button ref={refs.setReference} />
+          <div ref={refs.setFloating}>
+            <div ref={setArrowEl} />
+          </div>
+        </>
+      );
+    }
+
+    const {rerender} = render(<App placement="bottom" />);
+    await act(async () => {});
+    expect(apply).toHaveBeenCalledTimes(1);
+
+    rerender(<App placement="top" />);
+    await act(async () => {});
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(apply.mock.lastCall?.[0].placement).toBe('top');
+  });
+
+  test('computes once per setup with external elements in StrictMode', async () => {
+    const elements = {
+      reference: document.createElement('button'),
+      floating: document.createElement('div'),
+    };
+    const apply = vi.fn();
+    const setup = vi.fn((_reference, _floating, update: () => void) => {
+      update();
+      return () => {};
+    });
+
+    function App() {
+      useFloating({
+        elements,
+        middleware: [size({apply})],
+        whileElementsMounted: setup,
+      });
+      return null;
+    }
+
+    render(
+      <React.StrictMode>
+        <App />
+      </React.StrictMode>,
+    );
+    await act(async () => {});
+    expect(setup).toHaveBeenCalled();
+    expect(apply).toHaveBeenCalledTimes(setup.mock.calls.length);
+  });
+
+  test('is not called again when the placement or middleware change', async () => {
+    const spy = vi.fn((_reference, _floating, update: () => void) => {
+      update();
+      return () => {};
+    });
+    const compute = vi.fn();
+    const counter: Middleware = {
+      name: 'counter',
+      fn: ({x, y}) => {
+        compute();
+        return {x, y};
+      },
+    };
+    const updates = new Set<() => void>();
+
+    function App({
+      placement,
+      offsetValue,
+    }: {
+      placement: Placement;
+      offsetValue: number;
+    }) {
+      const {
+        refs,
+        update,
+        placement: resolvedPlacement,
+      } = useFloating({
+        placement,
+        middleware: [offset(offsetValue), counter],
+        whileElementsMounted: spy,
+      });
+      updates.add(update);
+      return (
+        <>
+          <button ref={refs.setReference} />
+          <div
+            data-testid="floating"
+            data-placement={resolvedPlacement}
+            ref={refs.setFloating}
+          />
+        </>
+      );
+    }
+
+    const {rerender} = render(<App placement="bottom" offsetValue={0} />);
+    await act(async () => {});
+    expect(spy).toHaveBeenCalledTimes(1);
+    compute.mockClear();
+
+    rerender(<App placement="top" offsetValue={0} />);
+    await act(async () => {});
+
+    expect(screen.getByTestId('floating')).toHaveAttribute(
+      'data-placement',
+      'top',
+    );
+    expect(compute).toHaveBeenCalledTimes(1);
+
+    rerender(<App placement="top" offsetValue={5} />);
+    await act(async () => {});
+
+    expect(compute).toHaveBeenCalledTimes(2);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(updates.size).toBe(1);
+
+    cleanup();
+  });
+});
+
+test('does not recompute on a config change while an external element is removed', async () => {
+  const compute = vi.fn();
+  const counter: Middleware = {
+    name: 'counter',
+    fn: ({x, y}) => {
+      compute();
+      return {x, y};
+    },
+  };
+
+  function App({
+    showReference,
+    offsetValue,
+  }: {
+    showReference: boolean;
+    offsetValue: number;
+  }) {
+    const [referenceEl, setReferenceEl] = React.useState<HTMLElement | null>(
+      null,
+    );
+    const {refs} = useFloating({
+      elements: {reference: showReference ? referenceEl : null},
+      middleware: [offset(offsetValue), counter],
+    });
+    return (
+      <>
+        <button ref={setReferenceEl} />
+        <div ref={refs.setFloating} />
+      </>
+    );
+  }
+
+  const {rerender} = render(<App showReference offsetValue={0} />);
+  await act(async () => {});
+  expect(compute).toHaveBeenCalled();
+
+  rerender(<App showReference={false} offsetValue={0} />);
+  await act(async () => {});
+  compute.mockClear();
+
+  rerender(<App showReference={false} offsetValue={5} />);
+  await act(async () => {});
+
+  expect(compute).not.toHaveBeenCalled();
+
+  rerender(<App showReference offsetValue={5} />);
+  await act(async () => {});
+  compute.mockClear();
+
+  rerender(<App showReference offsetValue={10} />);
+  await act(async () => {});
+
+  expect(compute).toHaveBeenCalledTimes(1);
+
+  cleanup();
+});
+
+test('a child calling `update` in a layout effect uses the latest config', async () => {
+  function Child({update, step}: {update: () => void; step: number}) {
+    React.useLayoutEffect(() => {
+      update();
+    }, [update, step]);
+    return null;
+  }
+
+  // Toggling `flip` and `shift` off makes the fresh computation resolve in
+  // fewer microtasks than a stale one started before it.
+  function App({avoid, step}: {avoid: boolean; step: number}) {
+    const {refs, update, y} = useFloating({
+      middleware: [offset(avoid ? 10 : 20), avoid && flip(), avoid && shift()],
+    });
+    return (
+      <>
+        <button ref={refs.setReference} />
+        <div data-testid="floating" data-y={y} ref={refs.setFloating} />
+        <Child update={update} step={step} />
+      </>
+    );
+  }
+
+  const {rerender} = render(<App avoid step={0} />);
+  await act(async () => {});
+  expect(screen.getByTestId('floating')).toHaveAttribute('data-y', '10');
+
+  rerender(<App avoid={false} step={1} />);
+  await act(async () => {});
+
+  expect(screen.getByTestId('floating')).toHaveAttribute('data-y', '20');
+
+  cleanup();
+});
+
+test('a late update cannot overwrite a newer position', async () => {
+  const finish: Array<(x: number) => void> = [];
+  const middleware: Middleware = {
+    name: 'delayed',
+    fn: () =>
+      new Promise<{x: number}>((resolve) => {
+        finish.push((x) => resolve({x}));
+      }),
+  };
+  const elements = {
+    reference: document.createElement('button'),
+    floating: document.createElement('div'),
+  };
+  const {result} = renderHook(() =>
+    useFloating({elements, middleware: [middleware]}),
+  );
+
+  await act(async () => {});
+  await act(async () => {
+    result.current.update();
+    result.current.update();
+  });
+
+  // A pending third update should not prevent the second from making progress.
+  await act(async () => finish[1](20));
+  expect(result.current.x).toBe(20);
+  await act(async () => finish[0](10));
+  expect(result.current.x).toBe(20);
+
+  // An unchanged result still supersedes older requests.
+  await act(async () => result.current.update());
+  await act(async () => finish[3](20));
+  await act(async () => finish[2](30));
+  expect(result.current.x).toBe(20);
+
+  cleanup();
 });
 
 test('unstable callback refs', async () => {

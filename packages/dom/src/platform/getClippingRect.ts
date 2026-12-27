@@ -10,7 +10,6 @@ import {max, min} from '@floating-ui/utils';
 import {
   getComputedStyle,
   getDocumentElement,
-  getNodeName,
   getOverflowAncestors,
   getParentNode,
   isContainingBlock,
@@ -94,7 +93,7 @@ function getClippingElementAncestors(
   }
 
   let result = getOverflowAncestors(element, [], false).filter(
-    (el) => isElement(el) && getNodeName(el) !== 'body',
+    (el) => isElement(el) && !isLastTraversableNode(el),
   ) as Array<Element>;
   let lastKeptComputedStyle: CSSStyleDeclaration | null = null;
   const elementIsFixed = getComputedStyle(element).position === 'fixed';
@@ -128,6 +127,16 @@ function getClippingElementAncestors(
     } else {
       // The kept node carries the chain position for the next iteration.
       lastKeptComputedStyle = computedStyle;
+    }
+
+    if (isTopLayer(currentNode)) {
+      // Descendants can be clipped within the top layer, but ancestors of
+      // the top-layer element cannot clip them.
+      const externalAncestors = getOverflowAncestors(currentNode, [], false);
+      result = result.filter(
+        (ancestor) => !externalAncestors.includes(ancestor),
+      );
+      break;
     }
 
     currentNode = getParentNode(currentNode);

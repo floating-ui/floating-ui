@@ -1,14 +1,14 @@
 import type {Rect, RootBoundary, Strategy} from '@floating-ui/core';
+import {min} from '@floating-ui/utils';
 import {getComputedStyle, getWindow, isWebKit} from '@floating-ui/utils/dom';
 
 import {getDocumentElement} from '../platform/getDocumentElement';
 import {getCurrentCSSZoom} from './getCurrentCSSZoom';
-import {getWindowScrollBarX} from './getWindowScrollBarX';
-
-// Safety check: ensure the scrollbar space is reasonable in case this
-// calculation is affected by unusual styles.
-// Most scrollbars leave 15-18px of space.
-const SCROLLBAR_MAX = 25;
+import {
+  getBothEdgesGutter,
+  getWindowScrollBarX,
+  SCROLLBAR_MAX,
+} from './getWindowScrollBarX';
 
 type ViewportRootBoundary = Extract<
   RootBoundary,
@@ -52,31 +52,30 @@ export function getViewportRect(
     }
   }
 
-  const htmlRect = html.getBoundingClientRect();
-  const windowScrollbarX = getWindowScrollBarX(html, htmlRect);
-  // `scrollbar-gutter: stable` on the <html> reserves gutter space that shrinks
-  // the visual width. In standards mode, only the border box reflects it. In
-  // quirks mode, `html.clientWidth` also shrinks, so compare it with the chosen
-  // viewport width instead. A left-side scrollbar (`windowScrollbarX > 0`) is
-  // already handled by `getHTMLOffset`/`visualViewport.width`; skip it unless
-  // the offset comes from `both-edges`.
-  const reservedWidth =
-    win.document.compatMode === 'BackCompat'
-      ? width - html.clientWidth
-      : html.clientWidth - htmlRect.width;
-  const scrollbarGutter =
-    reservedWidth > 0 ? getComputedStyle(html).scrollbarGutter : '';
-  const isBothEdges = scrollbarGutter === 'stable both-edges';
-
-  if (
-    (windowScrollbarX <= 0 || isBothEdges) &&
-    reservedWidth > 0 &&
-    reservedWidth / getCurrentCSSZoom(html.ownerDocument.body || html) <=
-      SCROLLBAR_MAX * (isBothEdges ? 2 : 1)
-  ) {
-    // Only a declared gutter reserves space; any other narrowing of the <html>
-    // box (a margin, a width, a transform) must not be treated as one.
-    if (scrollbarGutter && scrollbarGutter !== 'auto') {
+  // A left-side scrollbar is already excluded from the viewport. Only a
+  // matching gutter on the other side needs an additional correction.
+  const scrollbarX = getWindowScrollBarX(html);
+  if (scrollbarX > 0) {
+    const gutter = getBothEdgesGutter(html, scrollbarX);
+    if (gutter) {
+      // clientWidth already excludes an actual scrollbar. innerWidth
+      // includes both gutters whether the scrollbar is present or not.
+      x += gutter;
+      width = min(width, win.innerWidth - 2 * gutter);
+    }
+  } else {
+    // Use the untransformed layout width. In quirks mode clientWidth
+    // already excludes the reserved gutter.
+    const reservedWidth =
+      win.document.compatMode === 'BackCompat'
+        ? width - html.clientWidth
+        : html.clientWidth - html.offsetWidth * getCurrentCSSZoom(html);
+    if (
+      reservedWidth > 0 &&
+      reservedWidth <=
+        SCROLLBAR_MAX * getCurrentCSSZoom(html.ownerDocument.body || html) &&
+      getComputedStyle(html).scrollbarGutter === 'stable'
+    ) {
       width -= reservedWidth;
     }
   }
