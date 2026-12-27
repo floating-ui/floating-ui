@@ -119,7 +119,10 @@ export function isContainingBlock(
     isNotNone(css.scale) ||
     isNotNone(css.rotate) ||
     isNotNone(css.perspective) ||
-    (!isWebKit() && (isNotNone(css.backdropFilter) || isNotNone(css.filter))) ||
+    // Safari < 26 doesn't create a containing block for `filter`. `anchor-name`
+    // shipped in the same version as the fix.
+    ((isNotNone(css.backdropFilter) || isNotNone(css.filter)) &&
+      (!isWebKit() || CSS.supports('anchor-name', '--a'))) ||
     willChangeRe.test(css.willChange || '') ||
     containRe.test(css.contain || '')
   );
@@ -128,7 +131,9 @@ export function isContainingBlock(
 export function getContainingBlock(element: Element): HTMLElement | null {
   let currentNode: Node | null = getParentNode(element);
 
-  while (isHTMLElement(currentNode) && !isLastTraversableNode(currentNode)) {
+  // Stop at `<html>`, not `<body>`: a `<body>` with e.g. `transform` is the
+  // containing block of its fixed descendants.
+  while (isHTMLElement(currentNode) && getNodeName(currentNode) !== 'html') {
     if (isContainingBlock(currentNode)) {
       return currentNode;
     } else if (isTopLayer(currentNode)) {
