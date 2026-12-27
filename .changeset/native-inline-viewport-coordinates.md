@@ -2,4 +2,4 @@
 '@floating-ui/react-native': patch
 ---
 
-fix: use viewport coordinates for overflow detection when a native reference and floating element share a parent. Account for the measured parent origin without changing parent-relative positioning, and keep the clipping rectangle at the viewport origin when scrolling.
+fix: detect overflow against the viewport when the floating element's parent isn't at the viewport origin or is inside a `ScrollView`, and position correctly inside a nested `offsetParent` with `sameScrollView: false`

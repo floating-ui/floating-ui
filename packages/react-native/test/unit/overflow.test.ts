@@ -1,11 +1,12 @@
-import {computePosition, flip, offset, shift} from '@floating-ui/core';
+import {computePosition, flip, hide, offset, shift} from '@floating-ui/core';
 import type {Rect, VirtualElement} from '@floating-ui/core';
 import type {View} from 'react-native';
 import {expect, test, vi} from 'vitest';
 
-import {createPlatform} from '../src/createPlatform';
+import {createPlatform} from '../../src/createPlatform';
 
 vi.mock('react-native', () => ({
+  NativeModules: {},
   Dimensions: {get: () => ({width: 411, height: 800})},
   Platform: {OS: 'android'},
   StatusBar: {currentHeight: 24},
@@ -112,7 +113,7 @@ test.each([true, false])(
   },
 );
 
-test('explicit offset parent retains its existing conversion', async () => {
+test('explicit offset parent converts through its viewport position', async () => {
   const offsetParent = createView(
     {x: 40, y: 60, width: 300, height: 500},
     {x: 100, y: 200},
@@ -129,7 +130,7 @@ test('explicit offset parent retains its existing conversion', async () => {
       offsetParent,
       strategy: 'absolute',
     }),
-  ).toEqual({x: 45, y: 70, width: 260, height: 100});
+  ).toEqual({x: 145, y: 270, width: 260, height: 100});
   expect(reference.measure).not.toHaveBeenCalled();
 });
 
@@ -184,4 +185,74 @@ test('conversion without elements retains the zero-origin fallback', async () =>
       strategy: 'absolute',
     }),
   ).toEqual(rect);
+});
+
+test('flips a virtual reference near the top edge while scrolled', async () => {
+  const reference: VirtualElement = {
+    getBoundingClientRect: () => ({
+      x: 150,
+      y: 950,
+      width: 100,
+      height: 44,
+      top: 950,
+      left: 150,
+      right: 250,
+      bottom: 994,
+    }),
+  };
+  const result = await computePosition(reference, floating, {
+    placement: 'top',
+    middleware: [offset(5), flip()],
+    platform: createTestPlatform({scrollOffsets: {x: 0, y: 900}}),
+  });
+
+  expect(result.placement).toBe('bottom');
+  expect(result.y).toBe(999);
+});
+
+test.each([{x: 0, y: 900}, undefined])(
+  'flips near the top edge with a scrolled offset parent (scrollOffsets: %o)',
+  async (scrollOffsets) => {
+    const content = {x: 0, y: -900};
+    const offsetParent = createView(
+      {x: 20, y: 900, width: 300, height: 500},
+      content,
+    );
+    const reference = createView(
+      {x: 150, y: 950, width: 100, height: 44},
+      content,
+    );
+    const result = await computePosition(reference, floating, {
+      placement: 'top',
+      middleware: [offset(5), flip()],
+      platform: createTestPlatform({
+        offsetParent: offsetParent as unknown as View,
+        ...(scrollOffsets && {scrollOffsets}),
+      }),
+    });
+
+    expect(result.placement).toBe('bottom');
+    expect(result.y).toBe(99);
+  },
+);
+
+test('a nested offset parent keeps a visible window reference in view', async () => {
+  const offsetParent = createView(
+    {x: 0, y: 0, width: 280, height: 700},
+    {x: 130, y: 0},
+  );
+  const reference = createView({x: 300, y: 300, width: 60, height: 44});
+  const popup = createView({x: 0, y: 0, width: 150, height: 100});
+  const result = await computePosition(reference, popup, {
+    placement: 'bottom',
+    middleware: [shift(), hide()],
+    platform: createTestPlatform({
+      offsetParent: offsetParent as unknown as View,
+      sameScrollView: false,
+    }),
+  });
+
+  // The reference spans x = 300..360 in a 411-wide window.
+  expect(result.middlewareData.hide?.referenceHidden).toBe(false);
+  expect(result.x + 130).toBe(255);
 });

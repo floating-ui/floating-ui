@@ -38,6 +38,7 @@ function isView(reference: View | VirtualElement): reference is View {
 export const createPlatform = ({
   offsetParent,
   sameScrollView = true,
+  scrollOffsets = ORIGIN,
 }: {
   offsetParent: View;
   sameScrollView: boolean;
@@ -96,7 +97,10 @@ export const createPlatform = ({
       };
 
       if (offsetParent) {
-        offsetParent.measure(onMeasure);
+        // Match the reference's coordinate space before subtracting the parent.
+        offsetParent.measure((x, y, _width, _height, pageX, pageY) =>
+          sameScrollView ? onMeasure(x, y) : onMeasure(pageX, pageY),
+        );
       } else {
         onMeasure();
       }
@@ -118,13 +122,17 @@ export const createPlatform = ({
       };
 
       if (offsetParent) {
-        offsetParent.measure(onMeasure);
-      } else if (sameScrollView && elements && isView(elements.reference)) {
-        elements.reference.measure(
-          (localX, localY, _width, _height, pageX, pageY) => {
-            onMeasure(pageX - localX, pageY - localY);
-          },
+        offsetParent.measure((_x, _y, _width, _height, pageX, pageY) =>
+          onMeasure(pageX, pageY),
         );
+      } else if (sameScrollView && elements && isView(elements.reference)) {
+        elements.reference.measure((x, y, _width, _height, pageX, pageY) =>
+          onMeasure(pageX - x, pageY - y),
+        );
+      } else if (sameScrollView) {
+        // A virtual reference can't be measured, so its rect is assumed to be in
+        // the scroll content's coordinates.
+        onMeasure(-scrollOffsets.x, -scrollOffsets.y);
       } else {
         onMeasure();
       }

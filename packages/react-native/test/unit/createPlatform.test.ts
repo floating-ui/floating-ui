@@ -88,6 +88,7 @@ async function getReferenceY({
   const {reference} = await platform.getElementRects({
     reference: makeView(153) as never,
     floating: floating as never,
+    strategy: 'absolute',
   });
   return reference.y;
 }
