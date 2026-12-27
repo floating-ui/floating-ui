@@ -1,60 +1,41 @@
-// Fork of `fast-deep-equal` that only does the comparisons we need and compares
-// functions
-export function deepEqual(a: any, b: any) {
-  if (a === b) {
+// Middleware dependencies can contain arbitrary data, including objects with a
+// `nodeType` or an `ownerDocument`, so don't look up the DOM realm.
+function isElement(value: any) {
+  return value.nodeType === 1 && !!value.getBoundingClientRect;
+}
+
+// Fork of `fast-deep-equal` that only does the comparisons we need, compares
+// functions by source, and compares elements by identity: React stores cyclic
+// fibers on them, so they can't be traversed.
+export function deepEqual(a: any, b: any): boolean {
+  if (a === b || (a !== a && b !== b)) {
     return true;
   }
 
-  if (typeof a !== typeof b) {
+  if (!a || !b || typeof a !== typeof b) {
     return false;
   }
 
-  if (typeof a === 'function' && a.toString() === b.toString()) {
-    return true;
+  if (typeof a === 'function') {
+    return a.toString() === b.toString();
   }
 
-  let length: number;
-  let i: number;
-  let keys: Array<string>;
-
-  if (a && b && typeof a === 'object') {
-    if (Array.isArray(a)) {
-      length = a.length;
-      if (length !== b.length) return false;
-      for (i = length; i-- !== 0; ) {
-        if (!deepEqual(a[i], b[i])) {
-          return false;
-        }
-      }
-
-      return true;
-    }
-
-    keys = Object.keys(a);
-    length = keys.length;
-    if (length !== Object.keys(b).length) {
-      return false;
-    }
-
-    for (i = length; i-- !== 0; ) {
-      if (!{}.hasOwnProperty.call(b, keys[i])) {
-        return false;
-      }
-    }
-
-    for (i = length; i-- !== 0; ) {
-      const key = keys[i];
-      if (key === '_owner' && a.$$typeof) {
-        continue;
-      }
-
-      if (!deepEqual(a[key], b[key])) {
-        return false;
-      }
-    }
-
-    return true;
+  if (typeof a !== 'object' || isElement(a) || isElement(b)) {
+    return false;
   }
 
-  return a !== a && b !== b;
+  // An empty array and an empty object have the same keys.
+  if ((Array.isArray(a) || Array.isArray(b)) && a.length !== b.length) {
+    return false;
+  }
+
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(b, key) &&
+        ((key === '_owner' && a.$$typeof) || deepEqual(a[key], b[key])),
+    )
+  );
 }

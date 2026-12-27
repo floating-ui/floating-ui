@@ -270,25 +270,27 @@ coordinates.
 
 #### Option reactivity
 
-When using React state and middleware, stateful values inside
-_functions_ aren't fresh or reactive.
+Passing a value directly to middleware triggers a position update
+when that value changes. If you read the value inside a function,
+pass it in the dependency array to trigger the same update.
 
 ```js
 const [value, setValue] = useState(0);
 
-offset(value); // reactive and fresh
-offset(() => value); // NOT reactive or fresh
-```
-
-Specifying the dependencies as a second argument of any
-middleware function will keep it reactive:
-
-```js
+offset(value);
 offset(() => value, [value]);
 ```
 
-This goes for any function option, including `size(){:js}`'s
-`apply{:.function}` function.
+With `offset(() => value){:js}`, changing `value{:.const}` alone
+doesn't trigger a position update. The next time `update(){:js}`
+runs, it uses the function from the latest render. This also
+applies to other function options, including the
+`apply{:.function}` function in `size(){:js}`.
+
+Middleware compares DOM elements by identity. Reuse the same
+element for options like `boundary{:.key}` across renders.
+Creating a new element on every render can cause a loop if a
+middleware function also sets React state.
 
 ### `elements{:.key}`
 
