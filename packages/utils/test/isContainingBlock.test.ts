@@ -20,6 +20,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test.each([
+  ['auto', true],
+  ['hidden', true],
+  ['visible', false],
+] as const)('content-visibility: %s', async (contentVisibility, expected) => {
+  const isContainingBlock = await load([]);
+  expect(isContainingBlock(css({contentVisibility}))).toBe(expected);
+});
+
 describe.each([
   ['Safari < 26', ['-webkit-backdrop-filter'], false],
   ['Safari 26+', ['-webkit-backdrop-filter', 'anchor-name'], true],

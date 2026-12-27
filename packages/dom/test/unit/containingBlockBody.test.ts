@@ -29,6 +29,7 @@ const inBrowser = typeof IntersectionObserver === 'function';
 const bodyStyles = [
   'margin:0;transform:translate(24px,17px)',
   'margin:20px 0 0 12px;filter:blur(0)',
+  'margin:20px 0 0 12px;content-visibility:auto',
 ];
 
 for (const bodyStyle of bodyStyles) {

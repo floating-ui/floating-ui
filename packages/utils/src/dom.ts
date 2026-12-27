@@ -124,6 +124,10 @@ export function isContainingBlock(
     ((isNotNone(css.backdropFilter) || isNotNone(css.filter)) &&
       (!isWebKit() || CSS.supports('anchor-name', '--a'))) ||
     willChangeRe.test(css.willChange || '') ||
+    // These values imply layout and paint containment without changing
+    // the computed value of `contain`.
+    css.contentVisibility === 'auto' ||
+    css.contentVisibility === 'hidden' ||
     containRe.test(css.contain || '')
   );
 }
