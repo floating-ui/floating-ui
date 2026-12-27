@@ -10,7 +10,10 @@ import {
 } from '@floating-ui/utils/dom';
 
 import {getBoundingClientRect} from '../utils/getBoundingClientRect';
-import {getCurrentCSSZoom} from '../utils/getCurrentCSSZoom';
+import {
+  getCurrentCSSZoom,
+  getRelativeCSSZoom,
+} from '../utils/getCurrentCSSZoom';
 import {getScale} from './getScale';
 import {getHTMLOffset} from '../utils/getHTMLOffset';
 
@@ -63,16 +66,31 @@ export function convertOffsetParentRelativeRectToViewportRelativeRect({
     scale = createCoords(getCurrentCSSZoom(elements.floating));
   }
 
+  // `getRectRelativeToOffsetParent()` divides the rect by the floating
+  // element's CSS zoom relative to an HTML element offset parent when the
+  // strategy is `absolute`, so the coordinates are in the floating element's
+  // zoom space. Undo that here. Scroll and border offsets are read in the
+  // offset parent's space and must not be scaled by this ratio.
+  const relativeZoom =
+    elements &&
+    isOffsetParentAnHTMLElement &&
+    strategy === 'absolute' &&
+    isHTMLElement(elements.floating)
+      ? getRelativeCSSZoom(elements.floating, offsetParent)
+      : 1;
+  const scaleX = scale.x * relativeZoom;
+  const scaleY = scale.y * relativeZoom;
+
   return {
-    width: rect.width * scale.x,
-    height: rect.height * scale.y,
+    width: rect.width * scaleX,
+    height: rect.height * scaleY,
     x:
-      rect.x * scale.x -
+      rect.x * scaleX -
       scroll.scrollLeft * (isOffsetParentAnHTMLElement ? scale.x : 1) +
       offsetX +
       htmlOffset.x,
     y:
-      rect.y * scale.y -
+      rect.y * scaleY -
       scroll.scrollTop * (isOffsetParentAnHTMLElement ? scale.y : 1) +
       offsetY +
       htmlOffset.y,

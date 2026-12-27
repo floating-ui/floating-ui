@@ -99,11 +99,23 @@ export async function detectOverflow(
   // zoom is uniform, and that is the only scaling a Window offsetParent has.
   const scaleX = rect.width ? elementClientRect.width / rect.width : 0;
   const scaleY = rect.height ? elementClientRect.height / rect.height : 0;
-  const offsetScale = ((await platform.isElement?.(offsetParent)) &&
-    (await platform.getScale?.(offsetParent))) || {
-    x: scaleX || scaleY || 1,
-    y: scaleY || scaleX || 1,
-  };
+  const parentScale = (await platform.isElement?.(offsetParent))
+    ? await platform.getScale?.(offsetParent)
+    : null;
+  // The ratio between the viewport-relative rect and the offset-parent-relative
+  // rect is the scale of the coordinate space the middleware works in. It
+  // includes the offset parent's scale and, when the floating element has its
+  // own CSS zoom, the floating element's zoom relative to the offset parent.
+  // Fall back to the offset parent's scale when the rect has no size.
+  const offsetScale = parentScale
+    ? {
+        x: scaleX || scaleY || parentScale.x,
+        y: scaleY || scaleX || parentScale.y,
+      }
+    : {
+        x: scaleX || scaleY || 1,
+        y: scaleY || scaleX || 1,
+      };
 
   return {
     top:

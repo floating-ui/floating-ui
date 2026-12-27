@@ -11,15 +11,9 @@ import {
 import type {VirtualElement} from '../types';
 import {getDocumentElement} from '../platform/getDocumentElement';
 import {getBoundingClientRect} from './getBoundingClientRect';
-import {getCurrentCSSZoom} from './getCurrentCSSZoom';
+import {getCurrentCSSZoom, getRelativeCSSZoom} from './getCurrentCSSZoom';
 import {getWindowScrollBarX} from './getWindowScrollBarX';
 import {getHTMLOffset} from './getHTMLOffset';
-
-function getRelativeCSSZoom(floating: Element, offsetParent: Element): number {
-  const parentZoom = getCurrentCSSZoom(offsetParent);
-  const ratio = getCurrentCSSZoom(floating) / parentZoom;
-  return ratio && Number.isFinite(ratio) ? ratio : 1;
-}
 
 export function getRectRelativeToOffsetParent(
   element: Element | VirtualElement,
