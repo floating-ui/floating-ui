@@ -70,6 +70,8 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
   const referenceRef = React.useRef<RT | null>(null);
   const floatingRef = React.useRef<HTMLElement | null>(null);
   const dataRef = React.useRef(data);
+  const updateIdRef = React.useRef(0);
+  const lastResolvedIdRef = React.useRef(0);
 
   const hasWhileElementsMounted = whileElementsMounted != null;
   const whileElementsMountedRef = useLatestRef(whileElementsMounted);
@@ -86,11 +88,19 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
       return;
     }
 
+    const updateId = ++updateIdRef.current;
     computePosition(
       referenceRef.current,
       floatingRef.current,
       configRef.current,
     ).then((data) => {
+      // Async middleware can finish out of order. A pending update should
+      // still allow progress, but a newer result must never be overwritten.
+      if (!isMountedRef.current || updateId < lastResolvedIdRef.current) {
+        return;
+      }
+      lastResolvedIdRef.current = updateId;
+
       const fullData = {
         ...data,
         // The floating element's position may be recomputed while it's closed
@@ -99,7 +109,7 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
         // setting it to `true` when `open === false` (must be specified).
         isPositioned: configRef.current.open !== false,
       };
-      if (isMountedRef.current && !deepEqual(dataRef.current, fullData)) {
+      if (!deepEqual(dataRef.current, fullData)) {
         dataRef.current = fullData;
         ReactDOM.flushSync(() => {
           setData(fullData);
