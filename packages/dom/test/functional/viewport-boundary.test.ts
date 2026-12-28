@@ -7,6 +7,39 @@ const floatingRightX = (page: any) =>
     .locator('[data-testid="floating-right"]')
     .evaluate((el: Element) => el.getBoundingClientRect().x);
 
+for (const positioned of [false, true]) {
+  test(`both edges with a ${
+    positioned ? 'positioned' : 'window'
+  } offset parent`, async ({page}) => {
+    await page.goto('http://localhost:1234/viewport-boundary');
+    if (positioned) {
+      await page.locator('#root').evaluate((root) => {
+        root.style.position = 'relative';
+      });
+    }
+
+    await click(page, '[data-testid="both-edges"]');
+
+    const edges = () =>
+      page.locator('[data-testid="floating-left"]').evaluate((floating) => {
+        const rect = floating.getBoundingClientRect();
+        const html = document.documentElement.getBoundingClientRect();
+        return [rect.left - html.left, rect.right - html.right];
+      });
+
+    // First with a real scrollbar, then with both gutters empty.
+    await expect.poll(edges).toEqual([0, 0]);
+    await click(page, '[data-testid="scroll-lock"]');
+    await expect.poll(edges).toEqual([0, 0]);
+
+    if (!positioned) {
+      expect(await page.screenshot()).toMatchSnapshot('both-edges.png');
+    }
+    await click(page, '[data-testid="strategy-fixed"]');
+    await expect.poll(edges).toEqual([0, 0]);
+  });
+}
+
 // The differentiating behavior of `layoutViewport`: pinch-zooming shrinks the
 // visual viewport (emulated via CDP `Emulation.setPageScaleFactor`) but
 // leaves the layout viewport unchanged, so a `viewport`-bound floating

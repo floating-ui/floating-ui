@@ -81,6 +81,7 @@ afterEach(() => {
   delete (document.body as any).currentCSSZoom;
   delete (html as any).currentCSSZoom;
   html.style.scrollbarGutter = '';
+  html.style.marginLeft = '';
   mocks.isWebKit = false;
 });
 
@@ -306,28 +307,91 @@ test('caps an implausibly large reserved width', () => {
   expect(rect.width).toBe(800);
 });
 
-// `scrollbar-gutter: stable both-edges` reserves a gutter on each inline edge,
-// which shifts the <html> origin right by the inline-start one. That shift
-// makes `windowScrollbarX` positive, so this case falls out of the gutter
-// branch and is left uncorrected. Pins the current (incorrect) result: measured
-// in Chrome, a 900px viewport with no scrollbar reports clientWidth 900,
-// visualViewport.width 900, and border box left 15 width 870, and content is
-// clipped to [15, 885] — so the correct boundary is `{x: 15, width: 870}`.
-test('leaves both-edges uncorrected (known: one gutter too wide per edge)', () => {
+// A classic scrollbar already reduces clientWidth by one gutter. The other
+// gutter still clips, and both edges stay in the same viewport coordinates.
+test.each([
+  {clientWidth: 900, mode: 'CSS1Compat', viewportWidth: 900},
+  {clientWidth: 885, mode: 'CSS1Compat', viewportWidth: 885},
+  {clientWidth: 870, mode: 'BackCompat', viewportWidth: 900},
+  {clientWidth: 870, mode: 'BackCompat', viewportWidth: 885},
+] as const)(
+  'accounts for both edges in $mode with client width $clientWidth and viewport width $viewportWidth',
+  ({clientWidth, mode, viewportWidth}) => {
+    mockViewport({
+      compatMode: mode,
+      htmlClientWidth: clientWidth,
+      htmlClientHeight: 600,
+      htmlBCRLeft: 15,
+      htmlBCRWidth: 870,
+      htmlScrollLeft: 0,
+      visualViewportWidth: viewportWidth,
+    });
+    vi.stubGlobal('innerWidth', 900);
+    html.style.scrollbarGutter = 'stable both-edges';
+
+    for (const boundary of ['viewport', 'layoutViewport'] as const) {
+      expect(getViewportRect(html, 'absolute', boundary)).toMatchObject({
+        x: 15,
+        width: 870,
+      });
+    }
+  },
+);
+
+test('does not treat a transformed root as a both-edges gutter', () => {
   mockViewport({
     htmlClientWidth: 900,
     htmlClientHeight: 600,
-    htmlBCRLeft: 15,
-    htmlBCRWidth: 870,
+    htmlBCRLeft: 9,
+    htmlBCRWidth: 882,
+    htmlOffsetWidth: 900,
     htmlScrollLeft: 0,
     visualViewportWidth: 900,
   });
+  vi.stubGlobal('innerWidth', 900);
   html.style.scrollbarGutter = 'stable both-edges';
 
-  const rect = getViewportRect(html, 'absolute');
+  expect(getViewportRect(html, 'fixed')).toMatchObject({x: 0, width: 900});
+});
 
-  expect(rect.x).toBe(0);
-  expect(rect.width).toBe(900);
+test.each([
+  {left: 8, layoutWidth: 884, x: 0, width: 900},
+  {left: 23, layoutWidth: 854, x: 15, width: 870},
+  {left: 38, layoutWidth: 824, x: 0, width: 900},
+])(
+  'bounds both gutters with a root margin and left edge at $left px',
+  ({left, layoutWidth, x, width}) => {
+    mockViewport({
+      htmlClientWidth: 900,
+      htmlClientHeight: 600,
+      htmlBCRLeft: left,
+      htmlBCRWidth: layoutWidth,
+      htmlScrollLeft: 0,
+      visualViewportWidth: 900,
+    });
+    vi.stubGlobal('innerWidth', 900);
+    html.style.marginLeft = '8px';
+    html.style.scrollbarGutter = 'stable both-edges';
+
+    expect(getViewportRect(html, 'fixed')).toMatchObject({x, width});
+  },
+);
+
+test('keeps both gutters in viewport coordinates when a quirks document scrolls', () => {
+  mockViewport({
+    compatMode: 'BackCompat',
+    htmlClientWidth: 870,
+    htmlClientHeight: 600,
+    htmlBCRLeft: -55,
+    htmlBCRWidth: 870,
+    htmlScrollLeft: 0,
+    visualViewportWidth: 885,
+  });
+  vi.stubGlobal('innerWidth', 900);
+  vi.stubGlobal('scrollX', 70);
+  html.style.scrollbarGutter = 'stable both-edges';
+
+  expect(getViewportRect(html, 'fixed')).toMatchObject({x: 15, width: 870});
 });
 
 // A left-side scrollbar (e.g. Firefox `layout.scrollbar.side`) shifts the
