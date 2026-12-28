@@ -95,8 +95,6 @@ export async function detectOverflow(
       : rect,
   );
 
-  // A zero-length axis carries no scale, so fall back to the other one: CSS
-  // zoom is uniform, and that is the only scaling a Window offsetParent has.
   const scaleX = rect.width ? elementClientRect.width / rect.width : 0;
   const scaleY = rect.height ? elementClientRect.height / rect.height : 0;
   const parentScale = (await platform.isElement?.(offsetParent))
@@ -106,11 +104,14 @@ export async function detectOverflow(
   // rect is the scale of the coordinate space the middleware works in. It
   // includes the offset parent's scale and, when the floating element has its
   // own CSS zoom, the floating element's zoom relative to the offset parent.
-  // Fall back to the offset parent's scale when the rect has no size.
+  // A zero-length axis carries no ratio. The offset parent's scale can differ
+  // per axis, so keep that axis's own parent scale and take only the zoom,
+  // which is uniform, from the other axis. A Window offsetParent has no scaling
+  // other than CSS zoom, so there the other axis's ratio applies as is.
   const offsetScale = parentScale
     ? {
-        x: scaleX || scaleY || parentScale.x,
-        y: scaleY || scaleX || parentScale.y,
+        x: scaleX || parentScale.x * (scaleY ? scaleY / parentScale.y : 1),
+        y: scaleY || parentScale.y * (scaleX ? scaleX / parentScale.x : 1),
       }
     : {
         x: scaleX || scaleY || 1,
