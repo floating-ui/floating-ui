@@ -57,7 +57,11 @@ export function SelectDemo() {
       size({
         apply({rects, elements, availableHeight}) {
           Object.assign(elements.floating.style, {
-            maxHeight: `${Math.max(200, availableHeight)}px`,
+            // Avoid triggering flip() on subpixel overflow.
+            maxHeight: `${Math.max(
+              200,
+              Math.floor(availableHeight),
+            )}px`,
             width: `${rects.reference.width}px`,
           });
         },
