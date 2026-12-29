@@ -60,6 +60,31 @@ function App(
   );
 }
 
+function AppWithReopen() {
+  const [open, setOpen] = useState(true);
+  const {refs, context} = useFloating({
+    open,
+    onOpenChange: setOpen,
+  });
+  const {getReferenceProps, getFloatingProps} = useInteractions([
+    useDismiss(context),
+  ]);
+
+  return (
+    <>
+      <button
+        {...getReferenceProps({ref: refs.setReference})}
+        onClick={() => setOpen(true)}
+      />
+      {open && (
+        <div role="tooltip" {...getFloatingProps({ref: refs.setFloating})}>
+          <input />
+        </div>
+      )}
+    </>
+  );
+}
+
 describe('true', () => {
   test('dismisses with escape key', () => {
     render(<App />);
@@ -94,6 +119,29 @@ describe('true', () => {
     fireEvent.keyDown(textbox, {key: 'Escape'});
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test('dismisses with escape key after closing during IME composition', async () => {
+    render(<AppWithReopen />);
+
+    const textbox = screen.getByRole('textbox');
+
+    fireEvent.focus(textbox);
+
+    await act(async () => {});
+
+    fireEvent.compositionStart(textbox);
+    await userEvent.click(document.body);
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button'));
+
+    expect(screen.getByRole('tooltip')).toBeInTheDocument();
+
+    fireEvent.keyDown(document.body, {key: 'Escape'});
+
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
   test('dismisses with outside pointer press', async () => {
