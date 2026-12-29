@@ -131,6 +131,37 @@ describe('inline', () => {
     expect(y).toBe(20);
   });
 
+  test('chooses the disjoined rect containing the point across three lines', async () => {
+    // Three fragments, each horizontally disjoined from its neighbours.
+    const clientRects = [
+      rectToClientRect({x: 200, y: 0, width: 100, height: 20}),
+      rectToClientRect({x: 0, y: 20, width: 100, height: 20}),
+      rectToClientRect({x: 200, y: 40, width: 100, height: 20}),
+    ];
+
+    const first = await computePosition(
+      {},
+      {},
+      {
+        platform: createPlatform(clientRects),
+        middleware: [inline({x: 250, y: 10})],
+      },
+    );
+    expect(first.x).toBe(225);
+    expect(first.y).toBe(20);
+
+    const middle = await computePosition(
+      {},
+      {},
+      {
+        platform: createPlatform(clientRects),
+        middleware: [inline({x: 50, y: 30})],
+      },
+    );
+    expect(middle.x).toBe(25);
+    expect(middle.y).toBe(40);
+  });
+
   test('preserves an element reference as contextElement when resetting rects', async () => {
     const reference = {id: 'span-in-iframe'};
     const seenContextElements: Array<unknown> = [];
