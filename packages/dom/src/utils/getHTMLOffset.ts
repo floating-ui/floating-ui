@@ -1,10 +1,15 @@
 import type {NodeScroll} from '../types';
-import {getWindowScrollBarX} from './getWindowScrollBarX';
+import {getWindowScrollBarX, isStaticHTML} from './getWindowScrollBarX';
 
 export function getHTMLOffset(
   documentElement: HTMLElement,
   scroll: NodeScroll,
 ) {
+  if (isStaticHTML(documentElement)) {
+    // These differ in quirks mode, where the <html> isn't the scroller.
+    return {x: scroll.scrollLeft - documentElement.scrollLeft, y: 0};
+  }
+
   const htmlRect = documentElement.getBoundingClientRect();
   const x =
     htmlRect.left +
