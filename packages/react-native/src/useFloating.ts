@@ -54,6 +54,8 @@ export function useFloating(
   const referenceRef = React.useRef<any>(null);
   const floatingRef = React.useRef<any>(null);
   const offsetParentRef = React.useRef<any>(null);
+  const updateIdRef = React.useRef(0);
+  const lastResolvedIdRef = React.useRef(0);
 
   const [data, setData] = React.useState<ComputePositionReturn>({
     x: 0,
@@ -85,14 +87,21 @@ export function useFloating(
       return;
     }
 
+    const updateId = ++updateIdRef.current;
     computePosition(referenceRef.current, floatingRef.current, {
       middleware: latestMiddleware,
       platform,
       placement,
     }).then((data) => {
-      if (isMountedRef.current) {
-        setData(data);
+      // Async measurements and middleware can finish out of order. A pending
+      // update should still allow progress, but a newer result must never be
+      // overwritten.
+      if (!isMountedRef.current || updateId < lastResolvedIdRef.current) {
+        return;
       }
+      lastResolvedIdRef.current = updateId;
+
+      setData(data);
     });
   }, [latestMiddleware, platform, placement]);
 

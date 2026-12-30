@@ -368,9 +368,15 @@ importers:
         specifier: workspace:^1.8.0
         version: link:../core
     devDependencies:
+      '@testing-library/react':
+        specifier: ^16.2.0
+        version: 16.2.0(@testing-library/dom@10.4.0)(@types/react-dom@18.3.1)(@types/react@18.3.19)(react-dom@18.2.0(react@18.2.0))(react@18.2.0)
       '@types/react':
         specifier: ^18.3.19
         version: 18.3.19
+      '@types/react-dom':
+        specifier: ^18.3.1
+        version: 18.3.1
       '@types/react-native':
         specifier: ^0.72.8
         version: 0.72.8(react-native@0.72.1(@babel/core@7.26.10)(@babel/preset-env@7.23.7(@babel/core@7.26.10))(react@18.2.0))
@@ -380,6 +386,9 @@ importers:
       react:
         specifier: ^18.2.0
         version: 18.2.0
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.2.0(react@18.2.0)
       react-native:
         specifier: 0.72.1
         version: 0.72.1(@babel/core@7.26.10)(@babel/preset-env@7.23.7(@babel/core@7.26.10))(react@18.2.0)
