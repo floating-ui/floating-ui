@@ -18,21 +18,20 @@ import {useAnchor} from '@floating-ui/react-dom/anchor';
 ```jsx
 function App() {
   const [isOpen, setIsOpen] = useState(false);
-  const {refs, floatingStyles} = useAnchor({
+  const [button, setButton] = useState(null);
+  const [popover, setPopover] = useState(null);
+  const {floatingStyles} = useAnchor(button, popover, {
     side: 'top',
     sideOffset: 8,
   });
 
   return (
     <>
-      <button
-        ref={refs.setReference}
-        onClick={() => setIsOpen(!isOpen)}
-      >
+      <button ref={setButton} onClick={() => setIsOpen(!isOpen)}>
         Button
       </button>
       {isOpen && (
-        <div ref={refs.setFloating} style={floatingStyles}>
+        <div ref={setPopover} style={floatingStyles}>
           Popover
         </div>
       )}
@@ -40,6 +39,10 @@ function App() {
   );
 }
 ```
+
+Keep the elements in state, as above. Don't pass `ref.current`:
+it's `null` in the first render, and setting it doesn't render
+again. Nothing is positioned while either element is `null`.
 
 The hook sets `translate` on the floating element itself.
 `floatingStyles` only has the styles that stay the same, so don't
@@ -84,42 +87,13 @@ both exist. If the floating element stays mounted, set it to
 animation:
 
 ```js
-useAnchor({enabled: isOpen || isAnimatingOut});
+useAnchor(button, popover, {
+  enabled: isOpen || isAnimatingOut,
+});
 ```
 
 The element isn't positioned while it's `false`, so hide it with
 your own styles.
-
-### elements
-
-Elements to use instead of the ones passed to `refs`. Keep them
-in state, not in a ref object:
-
-```js
-const [button, setButton] = useState(null);
-
-useAnchor({elements: {reference: button}});
-```
-
-`reference` can also be a
-[virtual element](/docs/virtual-elements). Memoize it, as a new
-object restarts tracking. Call `update()` when it moves:
-
-```js
-const pointRef = useRef({x: 0, y: 0});
-const [reference] = useState(() => ({
-  getBoundingClientRect: () =>
-    new DOMRect(pointRef.current.x, pointRef.current.y),
-}));
-const {refs, floatingStyles, update} = useAnchor({
-  elements: {reference},
-});
-
-function onPointerMove(event) {
-  pointRef.current = {x: event.clientX, y: event.clientY};
-  update();
-}
-```
 
 ### onPosition
 
@@ -134,11 +108,31 @@ A new function for `sideOffset`, `alignOffset` or `getAnchorRect`
 recomputes the position when your component renders. Memoize it
 to avoid that.
 
+## Virtual elements
+
+The first argument can also be a
+[virtual element](/docs/virtual-elements). Memoize it, as a new
+object restarts tracking. Call `update()` when it moves:
+
+```js
+const pointRef = useRef({x: 0, y: 0});
+const [reference] = useState(() => ({
+  getBoundingClientRect: () =>
+    new DOMRect(pointRef.current.x, pointRef.current.y),
+}));
+const [popover, setPopover] = useState(null);
+const {floatingStyles, update} = useAnchor(reference, popover);
+
+function onPointerMove(event) {
+  pointRef.current = {x: event.clientX, y: event.clientY};
+  update();
+}
+```
+
 ## Return value
 
 | Property          | Description                                                   |
 | ----------------- | ------------------------------------------------------------- |
-| `refs`            | `setReference`, `setFloating` and `setArrow`                  |
 | `floatingStyles`  | Styles for the floating element                               |
 | `side`, `align`   | The placement after avoiding collisions                       |
 | `anchorHidden`    | Whether the anchor is scrolled out of view                    |
@@ -147,13 +141,18 @@ to avoid that.
 
 ## Arrow
 
-Pass `refs.setArrow` to an element inside the floating element.
-The hook sets its `position`, `left` and `top`:
+Pass an element inside the floating element as the `arrow`
+option. The hook sets its `position`, `left` and `top`:
 
 ```jsx
-<div ref={refs.setFloating} style={floatingStyles}>
+const [arrow, setArrow] = useState(null);
+const {floatingStyles} = useAnchor(button, tooltip, {arrow});
+```
+
+```jsx
+<div ref={setTooltip} style={floatingStyles}>
   Tooltip
-  <div ref={refs.setArrow} className="arrow" />
+  <div ref={setArrow} className="arrow" />
 </div>
 ```
 
@@ -172,17 +171,21 @@ const {refs, floatingStyles, placement} = useFloating({
 });
 
 // After
-const {refs, floatingStyles, side, align} = useAnchor({
-  side: 'bottom',
-  align: 'start',
-  sideOffset: 8,
-});
+const [reference, setReference] = useState(null);
+const [floating, setFloating] = useState(null);
+const {floatingStyles, side, align} = useAnchor(
+  reference,
+  floating,
+  {side: 'bottom', align: 'start', sideOffset: 8},
+);
 ```
 
+- The elements are arguments, so there are no `refs`. Pass your
+  own state setters to `ref` instead.
 - `x`, `y` and `middlewareData` aren't returned, as they would
   render on every scroll event. Use `onPosition`.
-- `elements` takes the same elements. `open` becomes `enabled`,
-  which stays `true` during an exit animation.
+- `open` becomes `enabled`, which stays `true` during an exit
+  animation.
 - There's no `isPositioned`. The first paint is already in
   position.
 

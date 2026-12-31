@@ -53,6 +53,8 @@ async function scrollTo(top: number) {
 }
 
 interface PopupProps {
+  /** Replaces the anchor element. */
+  reference?: VirtualElement | undefined;
   options?: UseAnchorOptions | undefined;
   arrow?: boolean | undefined;
   anchorTop?: number | undefined;
@@ -68,6 +70,7 @@ beforeEach(() => {
 });
 
 function Popup({
+  reference,
   options,
   arrow = false,
   anchorTop = 400,
@@ -75,8 +78,14 @@ function Popup({
   hidden = false,
 }: PopupProps) {
   renders++;
-  result = useAnchor(options);
-  const {refs, floatingStyles, side, anchorHidden} = result;
+  const [anchor, setAnchor] = React.useState<HTMLElement | null>(null);
+  const [popup, setPopup] = React.useState<HTMLElement | null>(null);
+  const [arrowElement, setArrow] = React.useState<HTMLElement | null>(null);
+  result = useAnchor(reference || anchor, popup, {
+    ...options,
+    arrow: arrowElement,
+  });
+  const {floatingStyles, side, anchorHidden} = result;
 
   return (
     <>
@@ -94,7 +103,7 @@ function Popup({
         <div style={{height: 2000, position: 'relative'}}>
           <div
             id="anchor"
-            ref={refs.setReference}
+            ref={setAnchor}
             style={{
               position: 'absolute',
               top: anchorTop,
@@ -107,7 +116,7 @@ function Popup({
       </div>
       <div
         id="popup"
-        ref={refs.setFloating}
+        ref={setPopup}
         data-rendered-side={side}
         data-rendered-hidden={anchorHidden || undefined}
         style={{
@@ -119,7 +128,7 @@ function Popup({
         }}
       >
         {arrow && (
-          <div id="arrow" ref={refs.setArrow} style={{width: 10, height: 10}} />
+          <div id="arrow" ref={setArrow} style={{width: 10, height: 10}} />
         )}
       </div>
     </>
@@ -138,7 +147,7 @@ function expectBelow(anchorId = 'anchor', popupId = 'popup') {
 
 test('returns the requested placement and the fixed styles at first', () => {
   const {result, rerender} = renderHook(
-    (options: UseAnchorOptions) => useAnchor(options),
+    (options: UseAnchorOptions) => useAnchor(null, null, options),
     {initialProps: {side: 'inline-end', align: 'start', direction: 'rtl'}},
   );
 
@@ -156,9 +165,8 @@ test('returns the requested placement and the fixed styles at first', () => {
     '--available-height': '100vh',
   });
 
-  const {refs, update, floatingStyles} = result.current;
+  const {update, floatingStyles} = result.current;
   rerender({side: 'top'});
-  expect(result.current.refs).toBe(refs);
   expect(result.current.update).toBe(update);
   expect(result.current.floatingStyles).toBe(floatingStyles);
 });
@@ -294,55 +302,53 @@ describe.skipIf(!inBrowser)('in a browser', () => {
     expect(onPosition.mock.calls[0]![0]).toMatchObject({height: 20, y: 380});
   });
 
-  test.each(['refs', 'elements'] as const)(
-    'updates when the arrow is switched or removed (%s)',
-    (source) => {
-      function App({arrow}: {arrow?: 'first' | 'second'}) {
-        const [element, setElement] = React.useState<Element | null>(null);
-        const {refs, floatingStyles} = useAnchor({
-          align: 'start',
-          elements: source === 'elements' ? {arrow: element} : undefined,
-        });
-        const ref = source === 'elements' ? setElement : refs.setArrow;
-        return (
-          <>
-            <div
-              ref={refs.setReference}
-              style={{position: 'absolute', left: 100, width: 40, height: 20}}
-            />
-            <div
-              id="popup"
-              ref={refs.setFloating}
-              style={{width: 100, height: 40, ...floatingStyles}}
-            >
-              {['first', 'second'].map((id) => (
-                <div
-                  key={id}
-                  id={id}
-                  ref={id === arrow ? ref : undefined}
-                  style={{width: 10, height: 10}}
-                />
-              ))}
-            </div>
-          </>
-        );
-      }
+  test('updates when the arrow is switched or removed', () => {
+    function App({arrow}: {arrow?: 'first' | 'second'}) {
+      const [reference, setReference] = React.useState<Element | null>(null);
+      const [popup, setPopup] = React.useState<HTMLElement | null>(null);
+      const [element, setElement] = React.useState<Element | null>(null);
+      const {floatingStyles} = useAnchor(reference, popup, {
+        align: 'start',
+        arrow: element,
+      });
+      return (
+        <>
+          <div
+            ref={setReference}
+            style={{position: 'absolute', left: 100, width: 40, height: 20}}
+          />
+          <div
+            id="popup"
+            ref={setPopup}
+            style={{width: 100, height: 40, ...floatingStyles}}
+          >
+            {['first', 'second'].map((id) => (
+              <div
+                key={id}
+                id={id}
+                ref={id === arrow ? setElement : undefined}
+                style={{width: 10, height: 10}}
+              />
+            ))}
+          </div>
+        </>
+      );
+    }
 
-      const getOrigin = () =>
-        $('popup').style.getPropertyValue('--transform-origin').split(' ')[0];
-      const {rerender} = render(<App arrow="first" />);
-      expect($('first').style.left).toBe('15px');
-      expect($('second').style.left).toBe('');
-      expect(getOrigin()).toBe('20px');
+    const getOrigin = () =>
+      $('popup').style.getPropertyValue('--transform-origin').split(' ')[0];
+    const {rerender} = render(<App arrow="first" />);
+    expect($('first').style.left).toBe('15px');
+    expect($('second').style.left).toBe('');
+    expect(getOrigin()).toBe('20px');
 
-      rerender(<App arrow="second" />);
-      expect($('second').style.left).toBe('15px');
-      expect(getOrigin()).toBe('20px');
+    rerender(<App arrow="second" />);
+    expect($('second').style.left).toBe('15px');
+    expect(getOrigin()).toBe('20px');
 
-      rerender(<App />);
-      expect(getOrigin()).toBe('0%');
-    },
-  );
+    rerender(<App />);
+    expect(getOrigin()).toBe('0%');
+  });
 
   test('scrolling moves the popup without rendering', async () => {
     const onPosition = vi.fn();
@@ -562,7 +568,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
   test('restarts in Strict Mode when it mounts with its elements', async () => {
     const onPosition = vi.fn();
     function Tracker(props: {reference: Element; floating: HTMLElement}) {
-      useAnchor({elements: props, onPosition});
+      useAnchor(props.reference, props.floating, {onPosition});
       return null;
     }
     const {rerender} = render(<Popup options={{enabled: false}} />);
@@ -598,9 +604,9 @@ describe.skipIf(!inBrowser)('in a browser', () => {
       getBoundingClientRect: () => new DOMRect(200, y, 10, 10),
     };
     function App({top}: {top: number}) {
-      const {refs, side, floatingStyles, update} = useAnchor({
+      const [popup, setPopup] = React.useState<HTMLElement | null>(null);
+      const {side, floatingStyles, update} = useAnchor(reference, popup, {
         side: 'top',
-        elements: {reference},
       });
       React.useLayoutEffect(() => {
         y = top;
@@ -609,7 +615,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
       return (
         <div
           id="popup"
-          ref={refs.setFloating}
+          ref={setPopup}
           data-rendered-side={side}
           style={{...floatingStyles, width: 10, height: 10}}
         />
@@ -635,11 +641,13 @@ describe.skipIf(!inBrowser)('in a browser', () => {
 
     // Centered by the browser with `inset` and `margin`, which must be undone.
     function Plain({open = true, left = 100, options, style}: PlainProps) {
-      const {refs} = useAnchor({align: 'start', enabled: open, ...options});
+      const [reference, setReference] = React.useState<Element | null>(null);
+      const [popup, setPopup] = React.useState<HTMLElement | null>(null);
+      useAnchor(reference, popup, {align: 'start', enabled: open, ...options});
       return (
         <div>
           <div
-            ref={refs.setReference}
+            ref={setReference}
             style={{
               position: 'absolute',
               top: 100,
@@ -651,7 +659,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
           <dialog
             id="popup"
             open={open}
-            ref={refs.setFloating}
+            ref={setPopup}
             style={{
               boxSizing: 'border-box',
               width: 60,
@@ -706,22 +714,11 @@ describe.skipIf(!inBrowser)('in a browser', () => {
   });
 
   describe('elements', () => {
-    function External({
-      anchorId = 'a',
-      useRefs = false,
-    }: {
-      anchorId?: string;
-      useRefs?: boolean;
-    }) {
+    function Swap({anchorId}: {anchorId: 'a' | 'b' | null}) {
       const [a, setA] = React.useState<HTMLElement | null>(null);
       const [b, setB] = React.useState<HTMLElement | null>(null);
       const [popup, setPopup] = React.useState<HTMLElement | null>(null);
-      const {refs, floatingStyles} = useAnchor({
-        elements: {
-          reference: anchorId === 'a' ? a : b,
-          floating: useRefs ? undefined : popup,
-        },
-      });
+      const {floatingStyles} = useAnchor(anchorId && {a, b}[anchorId], popup);
       const box = (left: number, top: number): React.CSSProperties => ({
         position: 'absolute',
         left,
@@ -732,7 +729,6 @@ describe.skipIf(!inBrowser)('in a browser', () => {
 
       return (
         <>
-          <div id="other" ref={refs.setReference} style={box(10, 10)} />
           <div id="a" ref={setA} style={box(100, 100)} />
           <div id="scroller" style={{height: 300, overflow: 'auto'}}>
             <div style={{height: 1000, position: 'relative'}}>
@@ -741,34 +737,37 @@ describe.skipIf(!inBrowser)('in a browser', () => {
           </div>
           <div
             id="popup"
-            ref={useRefs ? refs.setFloating : setPopup}
+            ref={setPopup}
             style={{...floatingStyles, width: 40, height: 40}}
           />
         </>
       );
     }
 
-    test.each([false, true])(
-      'win over the refs, and swap while open (floating from refs: %s)',
-      async (useRefs) => {
-        const {rerender} = render(<External useRefs={useRefs} />);
-        expectBelow('a');
-        await nextFrames(3);
+    test('swap while open, and stop when the reference is removed', async () => {
+      const {rerender} = render(<Swap anchorId="a" />);
+      expectBelow('a');
+      await nextFrames(3);
 
-        rerender(<External useRefs={useRefs} anchorId="b" />);
-        expectBelow('b');
-        await nextFrames(3);
-        await scrollTo(30);
-        expectBelow('b');
-      },
-    );
+      rerender(<Swap anchorId="b" />);
+      expectBelow('b');
+      await nextFrames(3);
+      await scrollTo(30);
+      expectBelow('b');
+
+      rerender(<Swap anchorId={null} />);
+      const {translate} = $('popup').style;
+      await scrollTo(60);
+      await nextFrames(3);
+      expect($('popup').style.translate).toBe(translate);
+    });
 
     test('a virtual anchor moves with update()', async () => {
       let x = 100;
       const reference: VirtualElement = {
         getBoundingClientRect: () => new DOMRect(x, 100, 0, 0),
       };
-      render(<Popup options={{elements: {reference}, align: 'start'}} />);
+      render(<Popup reference={reference} options={{align: 'start'}} />);
       const rect = () => $('popup').getBoundingClientRect();
       expect(rect()).toMatchObject({x: 100, y: 100});
       await nextFrames(3);

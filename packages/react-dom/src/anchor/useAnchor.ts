@@ -18,7 +18,7 @@ import {isEqual} from './isEqual';
  * `sideOffset`, `alignOffset` or `getAnchorRect` function recomputes the
  * position, as it can return something else. Memoize it to avoid that.
  */
-export interface UseAnchorOptions extends Omit<AnchorOptions, 'arrow'> {
+export interface UseAnchorOptions extends AnchorOptions {
   /**
    * Whether to position and track the elements while they exist. For a
    * floating element that stays mounted, set it to `false` once it's hidden,
@@ -27,17 +27,6 @@ export interface UseAnchorOptions extends Omit<AnchorOptions, 'arrow'> {
    */
   enabled?: boolean | undefined;
   /**
-   * Elements to use instead of the ones passed to `refs`. Memoize a virtual
-   * element: a new one restarts tracking.
-   */
-  elements?:
-    | {
-        reference?: ReferenceElement | null | undefined;
-        floating?: HTMLElement | null | undefined;
-        arrow?: Element | null | undefined;
-      }
-    | undefined;
-  /**
    * Called with the exact coordinates each time they're computed. A new
    * function doesn't recompute the position.
    */
@@ -45,11 +34,6 @@ export interface UseAnchorOptions extends Omit<AnchorOptions, 'arrow'> {
 }
 
 export interface UseAnchorReturn {
-  refs: {
-    setReference: (node: ReferenceElement | null) => void;
-    setFloating: (node: HTMLElement | null) => void;
-    setArrow: (node: Element | null) => void;
-  };
   /**
    * The styles that don't depend on the position. The hook sets `translate`
    * and the `data-side`, `data-align` and `data-anchor-hidden` attributes on
@@ -79,31 +63,27 @@ type Rendered = Pick<
 /**
  * Positions a floating element next to its anchor and keeps it there, without
  * rendering when only its coordinates change.
+ *
+ * Keep the elements in state, as setting a ref object doesn't render. Memoize a
+ * virtual element: a new one restarts tracking.
  */
-export function useAnchor(options: UseAnchorOptions = {}): UseAnchorReturn {
-  const {enabled = true, elements = {}, onPosition, ...rest} = options;
-  const {positionMethod = 'absolute'} = rest;
-
-  const [_reference, setReference] = React.useState<ReferenceElement | null>(
-    null,
-  );
-  const [_floating, setFloating] = React.useState<HTMLElement | null>(null);
-  const [_arrow, setArrow] = React.useState<Element | null>(null);
-
-  const reference = elements.reference || _reference;
-  const floating = elements.floating || _floating;
-  const arrow = elements.arrow || _arrow;
+export function useAnchor(
+  reference: ReferenceElement | null | undefined,
+  floating: HTMLElement | null | undefined,
+  options: UseAnchorOptions = {},
+): UseAnchorReturn {
+  const {enabled = true, onPosition, ...anchorOptions} = options;
+  const {positionMethod = 'absolute'} = anchorOptions;
   const isActive = !!(enabled && reference && floating);
 
   const [rendered, setRendered] = React.useState<Rendered>(() => ({
-    side: getInitialSide(rest),
-    align: rest.align || 'center',
+    side: getInitialSide(anchorOptions),
+    align: anchorOptions.align || 'center',
     anchorHidden: false,
     arrowUncentered: false,
   }));
   const renderedRef = React.useRef(rendered);
 
-  const anchorOptions = {...rest, arrow};
   const latest = {anchorOptions, onPosition};
   const latestRef = React.useRef(latest);
   useInsertionEffect(() => {
@@ -174,8 +154,6 @@ export function useAnchor(options: UseAnchorOptions = {}): UseAnchorReturn {
     queueMicrotask(() => anchorRef.current?.update());
   }, []);
 
-  const refs = React.useMemo(() => ({setReference, setFloating, setArrow}), []);
-
   const floatingStyles = React.useMemo(
     () =>
       ({
@@ -191,8 +169,8 @@ export function useAnchor(options: UseAnchorOptions = {}): UseAnchorReturn {
   );
 
   return React.useMemo(
-    () => ({...rendered, refs, floatingStyles, update}),
-    [rendered, refs, floatingStyles, update],
+    () => ({...rendered, floatingStyles, update}),
+    [rendered, floatingStyles, update],
   );
 }
 
