@@ -54,7 +54,7 @@ async function expectSnapshot(page: Page, name: string) {
   });
 });
 
-test('limits long content to the available height', async ({page}) => {
+test('places long content beside the reference when it only fits there', async ({page}) => {
   await set(page, {long: true});
   await expectSnapshot(page, 'long');
 });
