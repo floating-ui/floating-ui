@@ -24,6 +24,7 @@ import {IFrame} from './spec/IFrame';
 import {Inline} from './spec/Inline';
 import {LayoutViewport} from './spec/LayoutViewport';
 import {Offset} from './spec/Offset';
+import {PaintContainment} from './spec/PaintContainment';
 import {Perf} from './spec/Perf';
 import {Placement} from './spec/Placement';
 import {Relative} from './spec/Relative';
@@ -63,6 +64,7 @@ const ROUTES = [
   {path: 'shadow-DOM', component: ShadowDOM},
   {path: 'containing-block', component: ContainingBlock},
   {path: 'fixed-clipping', component: FixedClipping},
+  {path: 'paint-containment', component: PaintContainment},
   {path: 'virtual-element', component: VirtualElement},
   {path: 'perf', component: Perf},
   {path: 'iframe', component: IFrame},
