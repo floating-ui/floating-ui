@@ -1,5 +1,21 @@
 # @floating-ui/dom
 
+## 1.8.2
+
+### Patch Changes
+
+- fix(autoUpdate): detect layout shifts after the reference is resized, including when it was initially empty or hidden, and stop observing when an update calls cleanup
+- perf: reduce the size of the published output without changing browser support
+- fix(getContainingBlock): treat a `<body>` with `transform`, `filter` or other containing-block properties as the containing block of `position: fixed` elements
+- fix(flip): don't flip an element that fits exactly when a scaled layout adds floating-point noise to its overflow
+- fix(getParentNode): find the ancestors of a `<form>` that contains a control named `parentNode` or `assignedSlot`
+- fix(getOverflowAncestors): support very deep trees, and only include the `<body>` of a document if it scrolls
+- fix(getBoundingClientRect): account for the offset parent's scale when positioning across iframes
+- perf: find clipping ancestors in a single walk, and share one coordinate conversion for the offset parent
+- perf(autoUpdate): reduce size, and update right away when a clipped reference is fully revealed in place
+- fix(isContainingBlock): treat elements with `filter` or `backdrop-filter` as containing blocks in Safari 26+
+- Update dependencies: `@floating-ui/core@1.8.2`, `@floating-ui/utils@0.2.14`
+
 ## 1.8.1
 
 ### Patch Changes
