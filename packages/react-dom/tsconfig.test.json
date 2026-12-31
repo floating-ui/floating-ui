@@ -2,7 +2,9 @@
   "extends": "config/tsconfig.base.json",
   "compilerOptions": {
     "outDir": "out-tsc",
-    "jsx": "react-jsx"
+    "jsx": "react-jsx",
+    // The `@vitest/browser` types conflict with the resolved DOM/node typings.
+    "skipLibCheck": true
   },
   "include": ["test", "vite.config.mts"],
   "references": [{"path": "./tsconfig.lib.json"}]

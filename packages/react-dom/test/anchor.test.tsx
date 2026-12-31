@@ -1,0 +1,797 @@
+import {act, cleanup, render, renderHook} from '@testing-library/react';
+import * as React from 'react';
+import * as ReactDOM from 'react-dom';
+import {hydrateRoot} from 'react-dom/client';
+import {renderToString} from 'react-dom/server';
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
+
+import {
+  useAnchor,
+  type PositionResult,
+  type UseAnchorOptions,
+  type UseAnchorReturn,
+  type VirtualElement,
+} from '../src/anchor';
+
+const inBrowser = typeof IntersectionObserver === 'function';
+const actEnvironment = globalThis as {IS_REACT_ACT_ENVIRONMENT?: boolean};
+
+// The test setup calls the callback immediately.
+beforeEach(() => {
+  vi.mocked(requestAnimationFrame).mockRestore?.();
+});
+
+afterEach(() => {
+  cleanup();
+  document.body.replaceChildren();
+  vi.restoreAllMocks();
+});
+
+function $(id: string) {
+  return document.getElementById(id)!;
+}
+
+/** Resolves in the next frame, after its scroll events and before it paints. */
+function nextFrame() {
+  return new Promise((resolve) => requestAnimationFrame(resolve));
+}
+
+async function nextFrames(count: number) {
+  for (let i = 0; i < count; i++) {
+    await nextFrame();
+  }
+}
+
+/**
+ * Scrolls, and resolves in the frame that dispatches the scroll event. Starts
+ * outside of a frame, as observers would report the scroll at its end.
+ */
+async function scrollTo(top: number) {
+  await new Promise((resolve) => setTimeout(resolve));
+  $('scroller').scrollTop = top;
+  await nextFrame();
+}
+
+interface PopupProps {
+  options?: UseAnchorOptions | undefined;
+  arrow?: boolean | undefined;
+  anchorTop?: number | undefined;
+  popupStyle?: React.CSSProperties | undefined;
+  hidden?: boolean | undefined;
+}
+
+let renders = 0;
+let result: UseAnchorReturn;
+
+beforeEach(() => {
+  renders = 0;
+});
+
+function Popup({
+  options,
+  arrow = false,
+  anchorTop = 400,
+  popupStyle,
+  hidden = false,
+}: PopupProps) {
+  renders++;
+  result = useAnchor(options);
+  const {refs, floatingStyles, side, anchorHidden} = result;
+
+  return (
+    <>
+      <div
+        id="scroller"
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 100,
+          width: 300,
+          height: 500,
+          overflow: 'auto',
+        }}
+      >
+        <div style={{height: 2000, position: 'relative'}}>
+          <div
+            id="anchor"
+            ref={refs.setReference}
+            style={{
+              position: 'absolute',
+              top: anchorTop,
+              left: 100,
+              width: 80,
+              height: 20,
+            }}
+          />
+        </div>
+      </div>
+      <div
+        id="popup"
+        ref={refs.setFloating}
+        data-rendered-side={side}
+        data-rendered-hidden={anchorHidden || undefined}
+        style={{
+          width: 60,
+          height: 40,
+          display: hidden ? 'none' : undefined,
+          ...floatingStyles,
+          ...popupStyle,
+        }}
+      >
+        {arrow && (
+          <div id="arrow" ref={refs.setArrow} style={{width: 10, height: 10}} />
+        )}
+      </div>
+    </>
+  );
+}
+
+function expectBelow(anchorId = 'anchor', popupId = 'popup') {
+  const anchor = $(anchorId).getBoundingClientRect();
+  const popup = $(popupId).getBoundingClientRect();
+  expect(popup.top - anchor.bottom).toBeCloseTo(0, 0);
+  expect(popup.left + popup.width / 2).toBeCloseTo(
+    anchor.left + anchor.width / 2,
+    0,
+  );
+}
+
+test('returns the requested placement and the fixed styles at first', () => {
+  const {result, rerender} = renderHook(
+    (options: UseAnchorOptions) => useAnchor(options),
+    {initialProps: {side: 'inline-end', align: 'start', direction: 'rtl'}},
+  );
+
+  expect(result.current).toMatchObject({
+    side: 'left',
+    align: 'start',
+    anchorHidden: false,
+    arrowUncentered: false,
+  });
+  expect(result.current.floatingStyles).toEqual({
+    position: 'absolute',
+    inset: '0 auto auto 0',
+    margin: 0,
+    '--available-width': '100vw',
+    '--available-height': '100vh',
+  });
+
+  const {refs, update, floatingStyles} = result.current;
+  rerender({side: 'top'});
+  expect(result.current.refs).toBe(refs);
+  expect(result.current.update).toBe(update);
+  expect(result.current.floatingStyles).toBe(floatingStyles);
+});
+
+test('renders on the server and hydrates without a mismatch', async () => {
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const container = document.createElement('div');
+  document.body.append(container);
+  container.innerHTML = renderToString(<Popup options={{side: 'top'}} />);
+  const popup = $('popup');
+
+  // React 18 warns about layout effects as there's a `document` here.
+  error.mockClear();
+  expect(popup.dataset.renderedSide).toBe('top');
+  expect(popup.style.position).toBe('absolute');
+  expect(popup.style.getPropertyValue('--available-height')).toBe('100vh');
+
+  let root: ReturnType<typeof hydrateRoot>;
+  await act(async () => {
+    root = hydrateRoot(container, <Popup options={{side: 'top'}} />);
+  });
+  expect($('popup')).toBe(popup);
+  expect(popup.style.getPropertyValue('--anchor-width')).toMatch(/px$/);
+  expect(error).not.toHaveBeenCalled();
+
+  act(() => root.unmount());
+});
+
+describe('recomputing', () => {
+  test('ignores an unrelated render, inline objects and a new onPosition', () => {
+    const calls: Array<string> = [];
+    const getOptions = (name: string): UseAnchorOptions => ({
+      sideOffset: 8,
+      collisionPadding: {top: 1, left: 2},
+      collisionBoundary: [document.body],
+      collisionAvoidance: {side: 'flip'},
+      onPosition: () => calls.push(name),
+    });
+    const {rerender} = render(<Popup options={getOptions('a')} />);
+    const {translate} = $('popup').style;
+    // jsdom doesn't support it.
+    if (inBrowser) {
+      expect(translate).not.toBe('');
+    }
+    expect(calls).toEqual(['a']);
+
+    const {setProperty} = CSSStyleDeclaration.prototype;
+    const set = vi
+      .spyOn(CSSStyleDeclaration.prototype, 'setProperty')
+      .mockImplementation(setProperty);
+    rerender(<Popup options={getOptions('b')} />);
+    rerender(<Popup options={getOptions('c')} />);
+    expect(calls).toEqual(['a']);
+    expect(set).not.toHaveBeenCalled();
+    expect($('popup').style.translate).toBe(translate);
+  });
+
+  test('recomputes once for each option that changed', () => {
+    const onPosition = vi.fn();
+    const {rerender} = render(<Popup options={{onPosition}} />);
+    const boundary = document.createElement('div');
+    const steps: Array<UseAnchorOptions> = [
+      {side: 'right'},
+      {side: 'right', align: 'end'},
+      {sideOffset: 4},
+      {sideOffset: () => 4},
+      {sideOffset: () => 4},
+      {collisionPadding: {top: 1}},
+      {collisionPadding: {top: 2}},
+      {collisionPadding: {top: 2, left: 1}},
+      {collisionBoundary: boundary},
+      {collisionBoundary: [boundary]},
+      {collisionBoundary: new DOMRect(0, 0, 100, 100)},
+      {collisionBoundary: new DOMRect(0, 0, 100, 200)},
+      {positionMethod: 'fixed'},
+      {},
+    ];
+
+    steps.forEach((step, index) => {
+      rerender(<Popup options={{...step, onPosition}} />);
+      expect(onPosition).toHaveBeenCalledTimes(index + 2);
+    });
+  });
+});
+
+describe.skipIf(!inBrowser)('in a browser', () => {
+  let isActEnvironment: boolean | undefined;
+
+  // Real updates don't run in `act`.
+  beforeEach(() => {
+    isActEnvironment = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+  });
+
+  afterEach(() => {
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = isActEnvironment;
+  });
+
+  test('is positioned before the first paint, by the exact coordinates', () => {
+    const onPosition = vi.fn<(position: PositionResult) => void>();
+    render(<Popup options={{sideOffset: 8, onPosition}} arrow />);
+
+    const {x, y, arrowX} = onPosition.mock.calls[0]![0];
+    expect($('popup').getBoundingClientRect()).toMatchObject({x, y});
+    expect(y).toBe(428);
+    expect($('arrow').style.left).toBe(`${arrowX}px`);
+    expect(arrowX).toBe(25);
+  });
+
+  test('is positioned in the commit that opens it', () => {
+    let translate = '';
+    function App({open}: {open: boolean}) {
+      React.useLayoutEffect(() => {
+        translate = $('popup').style.translate;
+      }, [open]);
+      return <Popup options={{enabled: open}} hidden={!open} />;
+    }
+    const {rerender} = render(<App open={false} />);
+    expect(translate).toBe('');
+    rerender(<App open />);
+    expect(translate).not.toBe('');
+  });
+
+  test("an arrow in the flow doesn't add to the size", () => {
+    const onPosition = vi.fn<(position: PositionResult) => void>();
+    render(
+      <Popup
+        arrow
+        options={{side: 'top', onPosition}}
+        popupStyle={{height: 'auto', padding: 10}}
+      />,
+    );
+    expect(onPosition.mock.calls[0]![0]).toMatchObject({height: 20, y: 380});
+  });
+
+  test.each(['refs', 'elements'] as const)(
+    'updates when the arrow is switched or removed (%s)',
+    (source) => {
+      function App({arrow}: {arrow?: 'first' | 'second'}) {
+        const [element, setElement] = React.useState<Element | null>(null);
+        const {refs, floatingStyles} = useAnchor({
+          align: 'start',
+          elements: source === 'elements' ? {arrow: element} : undefined,
+        });
+        const ref = source === 'elements' ? setElement : refs.setArrow;
+        return (
+          <>
+            <div
+              ref={refs.setReference}
+              style={{position: 'absolute', left: 100, width: 40, height: 20}}
+            />
+            <div
+              id="popup"
+              ref={refs.setFloating}
+              style={{width: 100, height: 40, ...floatingStyles}}
+            >
+              {['first', 'second'].map((id) => (
+                <div
+                  key={id}
+                  id={id}
+                  ref={id === arrow ? ref : undefined}
+                  style={{width: 10, height: 10}}
+                />
+              ))}
+            </div>
+          </>
+        );
+      }
+
+      const getOrigin = () =>
+        $('popup').style.getPropertyValue('--transform-origin').split(' ')[0];
+      const {rerender} = render(<App arrow="first" />);
+      expect($('first').style.left).toBe('15px');
+      expect($('second').style.left).toBe('');
+      expect(getOrigin()).toBe('20px');
+
+      rerender(<App arrow="second" />);
+      expect($('second').style.left).toBe('15px');
+      expect(getOrigin()).toBe('20px');
+
+      rerender(<App />);
+      expect(getOrigin()).toBe('0%');
+    },
+  );
+
+  test('scrolling moves the popup without rendering', async () => {
+    const onPosition = vi.fn();
+    render(<Popup options={{onPosition}} arrow />);
+    await nextFrames(3);
+    const rendersBefore = renders;
+    const callsBefore = onPosition.mock.calls.length;
+    const topBefore = $('popup').getBoundingClientRect().top;
+
+    for (let i = 1; i <= 5; i++) {
+      await scrollTo(i * 20);
+      expectBelow();
+    }
+
+    expect($('popup').getBoundingClientRect().top).toBe(topBefore - 100);
+    expect(onPosition.mock.calls.length).toBeGreaterThanOrEqual(
+      callsBefore + 5,
+    );
+    expect(renders).toBe(rendersBefore);
+  });
+
+  test('renders a flip in the same frame', async () => {
+    render(<Popup options={{side: 'top'}} arrow />);
+    await nextFrames(3);
+    expect($('popup').dataset.renderedSide).toBe('top');
+    const rendersBefore = renders;
+
+    await scrollTo(390);
+    expect($('popup').dataset.side).toBe('bottom');
+    expect($('popup').dataset.renderedSide).toBe('bottom');
+    expectBelow();
+    expect(renders).toBe(rendersBefore + 1);
+  });
+
+  test('renders when the anchor is hidden and shown', async () => {
+    render(<Popup />);
+    await nextFrames(3);
+
+    await scrollTo(600);
+    expect(result.anchorHidden).toBe(true);
+    expect($('popup').dataset.renderedHidden).toBe('true');
+
+    await scrollTo(0);
+    expect(result.anchorHidden).toBe(false);
+  });
+
+  test('changing an option recomputes without tracking again', async () => {
+    const {rerender} = render(<Popup options={{sideOffset: 0}} />);
+    await nextFrames(3);
+    const add = vi.spyOn(EventTarget.prototype, 'addEventListener');
+    const observe = vi.spyOn(ResizeObserver.prototype, 'observe');
+
+    rerender(<Popup options={{sideOffset: 10}} />);
+    expect($('popup').getBoundingClientRect().top).toBe(430);
+    expect(add).not.toHaveBeenCalled();
+    expect(observe).not.toHaveBeenCalled();
+  });
+
+  test('follows the anchor during an exit animation', async () => {
+    function App({open, mounted}: {open: boolean; mounted: boolean}) {
+      return (
+        <Popup
+          options={{enabled: mounted}}
+          popupStyle={{opacity: open ? 1 : 0, transition: 'opacity 5s'}}
+        />
+      );
+    }
+    const {rerender} = render(<App open mounted />);
+    await nextFrames(3);
+    rerender(<App open={false} mounted />);
+    await nextFrame();
+    expect($('popup').getAnimations()).toHaveLength(1);
+
+    await scrollTo(50);
+    expectBelow();
+
+    rerender(<App open={false} mounted={false} />);
+    const {translate} = $('popup').style;
+    $('scroller').scrollTop = 100;
+    await nextFrames(3);
+    expect($('popup').style.translate).toBe(translate);
+  });
+
+  test('a kept popup reopens at the new position', async () => {
+    const open = (anchorTop: number) => (
+      <Popup anchorTop={anchorTop} options={{sideOffset: 0}} />
+    );
+    const closed = (anchorTop: number) => (
+      <Popup anchorTop={anchorTop} options={{enabled: false}} hidden />
+    );
+    const {rerender} = render(open(400));
+    await nextFrames(3);
+    rerender(closed(400));
+    await nextFrames(3);
+    rerender(closed(200));
+    await nextFrames(3);
+
+    // Nothing has painted yet when this returns.
+    rerender(open(200));
+    expect($('anchor').getBoundingClientRect().top).toBe(200);
+    expectBelow();
+  });
+
+  test('a kept popup is measured without the space it had before', async () => {
+    const popup = (anchorTop: number, enabled: boolean, flip: boolean) => (
+      <Popup
+        anchorTop={anchorTop}
+        hidden={!enabled}
+        options={{
+          enabled,
+          collisionBoundary: new DOMRect(0, 0, 500, 500),
+          collisionPadding: 0,
+          collisionAvoidance: {side: flip ? 'flip' : 'none'},
+        }}
+        popupStyle={{
+          height: 'auto',
+          maxHeight: 'var(--available-height)',
+          overflow: 'auto',
+        }}
+      />
+    );
+    const {rerender} = render(popup(450, true, false));
+    const content = document.createElement('div');
+    content.style.height = '200px';
+    $('popup').append(content);
+    await nextFrames(3);
+    expect($('popup').offsetHeight).toBe(30);
+
+    // At 30px it would fit in the 40px below.
+    rerender(popup(450, false, true));
+    rerender(popup(440, true, true));
+    expect($('popup').offsetHeight).toBe(200);
+    expect($('popup').dataset.renderedSide).toBe('top');
+  });
+
+  test('the available size survives a render', async () => {
+    const {rerender} = render(<Popup />);
+    const get = () => $('popup').style.getPropertyValue('--available-height');
+    const before = get();
+    expect(before).toMatch(/px$/);
+    rerender(<Popup popupStyle={{color: 'red'}} />);
+    expect($('popup').style.color).toBe('red');
+    expect(get()).toBe(before);
+  });
+
+  test('a closed kept popup has no listeners or observers', async () => {
+    const live = new Set<string>();
+    const ids = new WeakMap<object, number>();
+    let count = 0;
+    const id = (value: object) => {
+      if (!ids.has(value)) ids.set(value, ++count);
+      return ids.get(value);
+    };
+    const {addEventListener, removeEventListener} = EventTarget.prototype;
+    vi.spyOn(EventTarget.prototype, 'addEventListener').mockImplementation(
+      function (this: EventTarget, type, listener, options) {
+        if (type === 'scroll' || type === 'resize') {
+          live.add(`${id(this || window)} ${type} ${id(listener!)}`);
+        }
+        addEventListener.call(this || window, type, listener, options);
+      },
+    );
+    vi.spyOn(EventTarget.prototype, 'removeEventListener').mockImplementation(
+      function (this: EventTarget, type, listener, options) {
+        live.delete(`${id(this || window)} ${type} ${id(listener!)}`);
+        removeEventListener.call(this || window, type, listener, options);
+      },
+    );
+    for (const Observer of [ResizeObserver, IntersectionObserver]) {
+      const {observe, disconnect} = Observer.prototype;
+      vi.spyOn(Observer.prototype, 'observe').mockImplementation(function (
+        this: any,
+        target: Element,
+      ) {
+        live.add(`observer ${id(this)}`);
+        observe.call(this, target);
+      });
+      vi.spyOn(Observer.prototype, 'disconnect').mockImplementation(function (
+        this: any,
+      ) {
+        live.delete(`observer ${id(this)}`);
+        disconnect.call(this);
+      });
+    }
+
+    // React listens to `scroll` on the root itself.
+    const {rerender} = render(<Popup options={{enabled: false}} hidden />);
+    await nextFrames(3);
+    const closed = live.size;
+
+    rerender(<Popup />);
+    await nextFrames(3);
+    expect(live.size).toBeGreaterThan(closed + 4);
+
+    rerender(<Popup options={{enabled: false}} hidden />);
+    await nextFrames(3);
+    expect(live.size).toBe(closed);
+  });
+
+  test('is positioned and tracked in Strict Mode', async () => {
+    const error = vi.spyOn(console, 'error');
+    const {unmount} = render(
+      <React.StrictMode>
+        <Popup />
+      </React.StrictMode>,
+    );
+    expectBelow();
+    await nextFrames(3);
+
+    await scrollTo(50);
+    expectBelow();
+    unmount();
+    await nextFrames(3);
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  test('restarts in Strict Mode when it mounts with its elements', async () => {
+    const onPosition = vi.fn();
+    function Tracker(props: {reference: Element; floating: HTMLElement}) {
+      useAnchor({elements: props, onPosition});
+      return null;
+    }
+    const {rerender} = render(<Popup options={{enabled: false}} />);
+    rerender(
+      <>
+        <Popup options={{enabled: false}} />
+        <React.StrictMode>
+          <Tracker reference={$('anchor')} floating={$('popup')} />
+        </React.StrictMode>
+      </>,
+    );
+    await nextFrames(3);
+    onPosition.mockClear();
+    window.dispatchEvent(new Event('resize'));
+    await Promise.resolve();
+    expect(onPosition).toHaveBeenCalledTimes(1);
+  });
+
+  test('can flip when it mounts and when an option changes', () => {
+    const error = vi.spyOn(console, 'error');
+    const {rerender} = render(<Popup anchorTop={2} options={{side: 'top'}} />);
+    expect(result.side).toBe('bottom');
+    rerender(<Popup anchorTop={2} options={{side: 'right'}} />);
+    expect(result.side).toBe('right');
+    expect($('popup').dataset.renderedSide).toBe('right');
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  test('update() can be called in an effect', async () => {
+    const error = vi.spyOn(console, 'error');
+    let y = 100;
+    const reference: VirtualElement = {
+      getBoundingClientRect: () => new DOMRect(200, y, 10, 10),
+    };
+    function App({top}: {top: number}) {
+      const {refs, side, floatingStyles, update} = useAnchor({
+        side: 'top',
+        elements: {reference},
+      });
+      React.useLayoutEffect(() => {
+        y = top;
+        update();
+      }, [top, update]);
+      return (
+        <div
+          id="popup"
+          ref={refs.setFloating}
+          data-rendered-side={side}
+          style={{...floatingStyles, width: 10, height: 10}}
+        />
+      );
+    }
+    const {rerender} = render(<App top={100} />);
+    await nextFrames(3);
+    expect($('popup').dataset.renderedSide).toBe('top');
+
+    rerender(<App top={2} />);
+    await Promise.resolve();
+    expect($('popup').dataset.renderedSide).toBe('bottom');
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  describe('without floatingStyles', () => {
+    interface PlainProps {
+      open?: boolean;
+      left?: number;
+      options?: UseAnchorOptions;
+      style?: React.CSSProperties | undefined;
+    }
+
+    // Centered by the browser with `inset` and `margin`, which must be undone.
+    function Plain({open = true, left = 100, options, style}: PlainProps) {
+      const {refs} = useAnchor({align: 'start', enabled: open, ...options});
+      return (
+        <div>
+          <div
+            ref={refs.setReference}
+            style={{
+              position: 'absolute',
+              top: 100,
+              left,
+              width: 50,
+              height: 20,
+            }}
+          />
+          <dialog
+            id="popup"
+            open={open}
+            ref={refs.setFloating}
+            style={{
+              boxSizing: 'border-box',
+              width: 60,
+              padding: 0,
+              border: 0,
+              ...style,
+            }}
+          >
+            <div style={{height: 40}} />
+          </dialog>
+        </div>
+      );
+    }
+
+    const expectAt = (x: number, y = 120) =>
+      expect($('popup').getBoundingClientRect()).toMatchObject({x, y});
+
+    test('keeps its position when the style prop changes', () => {
+      const {rerender} = render(<Plain />);
+      expectAt(100);
+      const available = $('popup').style.getPropertyValue('--available-height');
+      expect(available).toMatch(/px$/);
+
+      const styles: Array<React.CSSProperties | undefined> = [
+        {color: 'red'},
+        {color: 'blue', maxHeight: 'var(--available-height)'},
+        {transform: 'scale(1)'},
+        undefined,
+      ];
+      styles.forEach((style) => {
+        rerender(<Plain style={style} />);
+        expectAt(100);
+        expect($('popup').style.getPropertyValue('--available-height')).toBe(
+          available,
+        );
+      });
+
+      rerender(<Plain options={{positionMethod: 'fixed'}} />);
+      expect($('popup').style.position).toBe('fixed');
+      expectAt(100);
+    });
+
+    test('a kept popup reopens at the new position', () => {
+      const {rerender} = render(<Plain open={false} />);
+      rerender(<Plain />);
+      expectAt(100);
+      rerender(<Plain open={false} />);
+      rerender(<Plain open={false} left={200} style={{color: 'red'}} />);
+      rerender(<Plain left={200} />);
+      expectAt(200);
+    });
+  });
+
+  describe('elements', () => {
+    function External({
+      anchorId = 'a',
+      useRefs = false,
+    }: {
+      anchorId?: string;
+      useRefs?: boolean;
+    }) {
+      const [a, setA] = React.useState<HTMLElement | null>(null);
+      const [b, setB] = React.useState<HTMLElement | null>(null);
+      const [popup, setPopup] = React.useState<HTMLElement | null>(null);
+      const {refs, floatingStyles} = useAnchor({
+        elements: {
+          reference: anchorId === 'a' ? a : b,
+          floating: useRefs ? undefined : popup,
+        },
+      });
+      const box = (left: number, top: number): React.CSSProperties => ({
+        position: 'absolute',
+        left,
+        top,
+        width: 40,
+        height: 20,
+      });
+
+      return (
+        <>
+          <div id="other" ref={refs.setReference} style={box(10, 10)} />
+          <div id="a" ref={setA} style={box(100, 100)} />
+          <div id="scroller" style={{height: 300, overflow: 'auto'}}>
+            <div style={{height: 1000, position: 'relative'}}>
+              <div id="b" ref={setB} style={box(200, 200)} />
+            </div>
+          </div>
+          <div
+            id="popup"
+            ref={useRefs ? refs.setFloating : setPopup}
+            style={{...floatingStyles, width: 40, height: 40}}
+          />
+        </>
+      );
+    }
+
+    test.each([false, true])(
+      'win over the refs, and swap while open (floating from refs: %s)',
+      async (useRefs) => {
+        const {rerender} = render(<External useRefs={useRefs} />);
+        expectBelow('a');
+        await nextFrames(3);
+
+        rerender(<External useRefs={useRefs} anchorId="b" />);
+        expectBelow('b');
+        await nextFrames(3);
+        await scrollTo(30);
+        expectBelow('b');
+      },
+    );
+
+    test('a virtual anchor moves with update()', async () => {
+      let x = 100;
+      const reference: VirtualElement = {
+        getBoundingClientRect: () => new DOMRect(x, 100, 0, 0),
+      };
+      render(<Popup options={{elements: {reference}, align: 'start'}} />);
+      const rect = () => $('popup').getBoundingClientRect();
+      expect(rect()).toMatchObject({x: 100, y: 100});
+      await nextFrames(3);
+      const rendersBefore = renders;
+
+      x = 150;
+      result.update();
+      await Promise.resolve();
+      expect(rect()).toMatchObject({x: 150, y: 100});
+      expect(renders).toBe(rendersBefore);
+    });
+  });
+
+  test('stops after unmounting', async () => {
+    const onPosition = vi.fn();
+    const {unmount} = render(<Popup options={{onPosition}} />);
+    await nextFrames(3);
+    const {update} = result;
+    ReactDOM.flushSync(unmount);
+    onPosition.mockClear();
+    update();
+    window.dispatchEvent(new Event('resize'));
+    await nextFrames(3);
+    expect(onPosition).not.toHaveBeenCalled();
+  });
+});

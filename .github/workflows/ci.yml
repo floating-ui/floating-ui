@@ -41,6 +41,8 @@ jobs:
         run: pnpm --filter @floating-ui/react run test:browser
       - name: Run browser tests for @floating-ui/dom
         run: pnpm --filter @floating-ui/dom run test:browser
+      - name: Run browser tests for @floating-ui/react-dom
+        run: pnpm --filter @floating-ui/react-dom run test:browser
 
   canary-publish:
     name: Publish canary packages

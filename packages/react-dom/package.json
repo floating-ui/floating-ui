@@ -19,20 +19,31 @@
       "types": "./dist/floating-ui.react-dom.d.ts",
       "module": "./dist/floating-ui.react-dom.esm.js",
       "default": "./dist/floating-ui.react-dom.umd.js"
+    },
+    "./anchor": {
+      "import": {
+        "types": "./dist/floating-ui.react-dom.anchor.d.mts",
+        "default": "./dist/floating-ui.react-dom.anchor.mjs"
+      },
+      "types": "./dist/floating-ui.react-dom.anchor.d.ts",
+      "module": "./dist/floating-ui.react-dom.anchor.esm.js",
+      "default": "./dist/floating-ui.react-dom.anchor.umd.js"
     }
   },
   "sideEffects": false,
   "files": [
-    "dist"
+    "dist",
+    "anchor"
   ],
   "scripts": {
     "lint": "eslint .",
     "format": "prettier --ignore-path ../../.gitignore --write .",
-    "clean": "rimraf dist out-tsc",
+    "clean": "rimraf dist out-tsc anchor",
     "test": "vitest run",
     "test:watch": "vitest watch",
+    "test:browser": "TEST_ENV=browser vitest --browser anchor",
     "build": "rollup -c",
-    "build:api": "build-api --tsc tsconfig.lib.json",
+    "build:api": "build-api --tsc tsconfig.lib.json --aec api-extractor.json --aec api-extractor.anchor.json",
     "publint": "publint",
     "prepack": "compat-exports",
     "typecheck": "tsc -b"

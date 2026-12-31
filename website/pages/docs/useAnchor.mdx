@@ -1,0 +1,192 @@
+<PageCard>
+
+# useAnchor
+
+Positions a tooltip, popover, menu or select next to its anchor
+in React. Start here for these, and use
+[`useFloating`](/docs/useFloating) when you need middleware or
+`@floating-ui/react`. Scrolling doesn't render your component.
+
+```js
+import {useAnchor} from '@floating-ui/react-dom/anchor';
+```
+
+</PageCard>
+
+## Usage
+
+```jsx
+function App() {
+  const [isOpen, setIsOpen] = useState(false);
+  const {refs, floatingStyles} = useAnchor({
+    side: 'top',
+    sideOffset: 8,
+  });
+
+  return (
+    <>
+      <button
+        ref={refs.setReference}
+        onClick={() => setIsOpen(!isOpen)}
+      >
+        Button
+      </button>
+      {isOpen && (
+        <div ref={refs.setFloating} style={floatingStyles}>
+          Popover
+        </div>
+      )}
+    </>
+  );
+}
+```
+
+The hook sets `translate` on the floating element itself.
+`floatingStyles` only has the styles that stay the same, so don't
+set `translate` in your own styles. `transform` is free to use.
+
+It also sets the
+[attributes and CSS variables](/docs/anchor#styling) of
+`anchor(){:js}`, such as `data-side`, so you don't have to render
+them.
+
+### floatingStyles
+
+You can leave `floatingStyles` out if the floating element is
+only rendered on the client, and is removed or has
+`display: none` while it's closed. The hook sets the same styles
+itself when it opens. Then don't set `position`, `inset` or
+`margin` in your own `style` either.
+
+You need it when:
+
+- The floating element is open in server-rendered HTML.
+- It stays mounted and is hidden with `visibility` or `opacity`.
+  Without the styles it takes up space until it first opens.
+
+### Focus
+
+React focuses elements with `autoFocus` before the floating
+element is in position, which can scroll the page. Focus them
+yourself with `element.focus({preventScroll: true}){:js}`
+instead.
+
+## Options
+
+It takes the options of [`anchor()`](/docs/anchor#options), and
+these:
+
+### enabled
+
+Default: `true`. Whether to position and track the elements while
+both exist. If the floating element stays mounted, set it to
+`false` once it's hidden. Keep it `true` during an exit
+animation:
+
+```js
+useAnchor({enabled: isOpen || isAnimatingOut});
+```
+
+The element isn't positioned while it's `false`, so hide it with
+your own styles.
+
+### elements
+
+Elements to use instead of the ones passed to `refs`. Keep them
+in state, not in a ref object:
+
+```js
+const [button, setButton] = useState(null);
+
+useAnchor({elements: {reference: button}});
+```
+
+`reference` can also be a
+[virtual element](/docs/virtual-elements). Memoize it, as a new
+object restarts tracking. Call `update()` when it moves:
+
+```js
+const pointRef = useRef({x: 0, y: 0});
+const [reference] = useState(() => ({
+  getBoundingClientRect: () =>
+    new DOMRect(pointRef.current.x, pointRef.current.y),
+}));
+const {refs, floatingStyles, update} = useAnchor({
+  elements: {reference},
+});
+
+function onPointerMove(event) {
+  pointRef.current = {x: event.clientX, y: event.clientY};
+  update();
+}
+```
+
+### onPosition
+
+Called with the exact coordinates and sizes each time they're
+computed, which can be on every scroll event. Setting state here
+renders each time.
+
+### Changing options
+
+Objects and arrays are compared by value, so they can be inline.
+A new function for `sideOffset`, `alignOffset` or `getAnchorRect`
+recomputes the position when your component renders. Memoize it
+to avoid that.
+
+## Return value
+
+| Property          | Description                                                   |
+| ----------------- | ------------------------------------------------------------- |
+| `refs`            | `setReference`, `setFloating` and `setArrow`                  |
+| `floatingStyles`  | Styles for the floating element                               |
+| `side`, `align`   | The placement after avoiding collisions                       |
+| `anchorHidden`    | Whether the anchor is scrolled out of view                    |
+| `arrowUncentered` | Whether the arrow can't point to the center of the anchor     |
+| `update`          | Repositions in a microtask, for changes that can't be tracked |
+
+## Arrow
+
+Pass `refs.setArrow` to an element inside the floating element.
+The hook sets its `position`, `left` and `top`:
+
+```jsx
+<div ref={refs.setFloating} style={floatingStyles}>
+  Tooltip
+  <div ref={refs.setArrow} className="arrow" />
+</div>
+```
+
+## From useFloating
+
+```js
+// Before
+const {refs, floatingStyles, placement} = useFloating({
+  placement: 'bottom-start',
+  whileElementsMounted: autoUpdate,
+  middleware: [
+    offset(8),
+    flip({padding: 5}),
+    shift({padding: 5}),
+  ],
+});
+
+// After
+const {refs, floatingStyles, side, align} = useAnchor({
+  side: 'bottom',
+  align: 'start',
+  sideOffset: 8,
+});
+```
+
+- `x`, `y` and `middlewareData` aren't returned, as they would
+  render on every scroll event. Use `onPosition`.
+- `elements` takes the same elements. `open` becomes `enabled`,
+  which stays `true` during an exit animation.
+- There's no `isPositioned`. The first paint is already in
+  position.
+
+Keep using `useFloating(){:js}` if you need middleware, or the
+interaction hooks and `<FloatingArrow>{:js}` from
+`@floating-ui/react`. They need the `context` that it returns,
+and `useAnchor(){:js}` doesn't provide one.
