@@ -225,8 +225,9 @@ describe('recomputing', () => {
   });
 
   test('recomputes once for each option that changed', () => {
-    const onPosition = vi.fn();
-    const {rerender} = render(<Popup options={{onPosition}} />);
+    const {rerender} = render(<Popup />);
+    // Set once for each position.
+    const toggle = vi.spyOn($('popup'), 'toggleAttribute');
     const boundary = document.createElement('div');
     const steps: Array<UseAnchorOptions> = [
       {side: 'right'},
@@ -246,9 +247,41 @@ describe('recomputing', () => {
     ];
 
     steps.forEach((step, index) => {
-      rerender(<Popup options={{...step, onPosition}} />);
-      expect(onPosition).toHaveBeenCalledTimes(index + 2);
+      rerender(<Popup options={step} />);
+      expect(toggle).toHaveBeenCalledTimes(index + 1);
     });
+  });
+
+  test('storing the position in state with an inline function settles', () => {
+    let calls = 0;
+    let position: PositionResult | undefined;
+    function App({sideOffset}: {sideOffset: number}) {
+      const [state, setState] = React.useState<PositionResult>();
+      position = state;
+      return (
+        <Popup
+          options={{
+            sideOffset: () => sideOffset,
+            onPosition(next) {
+              calls++;
+              setState(next);
+            },
+          }}
+        />
+      );
+    }
+    const {rerender} = render(<App sideOffset={4} />);
+    expect(calls).toBe(1);
+    expect(position).toBeDefined();
+
+    const before = position;
+    rerender(<App sideOffset={4} />);
+    expect(position).toBe(before);
+    if (inBrowser) {
+      rerender(<App sideOffset={9} />);
+      expect(calls).toBe(2);
+      expect(position!.y).toBe(before!.y + 5);
+    }
   });
 });
 
@@ -483,6 +516,55 @@ describe.skipIf(!inBrowser)('in a browser', () => {
     await scrollTo(0);
     expect(result.anchorHidden).toBe(false);
   });
+
+  test.each(['removed', 'kept'])(
+    'a %s popup that closes when its anchor is hidden can reopen',
+    async (kind) => {
+      let setOpen!: (open: boolean) => void;
+      function App() {
+        const [open, setOpenState] = React.useState(true);
+        const [anchor, setAnchor] = React.useState<HTMLElement | null>(null);
+        const [popup, setPopup] = React.useState<HTMLElement | null>(null);
+        const {floatingStyles, anchorHidden} = useAnchor(anchor, popup, {
+          enabled: open,
+        });
+        setOpen = setOpenState;
+        React.useEffect(() => {
+          if (open && anchorHidden) {
+            setOpenState(false);
+          }
+        }, [open, anchorHidden]);
+
+        return (
+          <>
+            <div id="scroller" style={{height: 200, overflow: 'auto'}}>
+              <button ref={setAnchor}>Anchor</button>
+              <div style={{height: 2000}} />
+            </div>
+            {(open || kind === 'kept') && (
+              <div
+                id="popup"
+                ref={setPopup}
+                data-open={open}
+                style={{...floatingStyles, display: open ? 'block' : 'none'}}
+              />
+            )}
+          </>
+        );
+      }
+      const isOpen = () => document.querySelector('[data-open="true"]') != null;
+      render(<App />);
+      await nextFrames(3);
+      expect(isOpen()).toBe(true);
+
+      await scrollTo(600);
+      await vi.waitFor(() => expect(isOpen()).toBe(false));
+      await scrollTo(0);
+      setOpen(true);
+      await nextFrames(5);
+      expect(isOpen()).toBe(true);
+    },
+  );
 
   test('changing an option recomputes without tracking again', async () => {
     const {rerender} = render(<Popup options={{sideOffset: 0}} />);

@@ -74,7 +74,7 @@ export interface AnchorOptions {
    * The area the floating element is kept inside. The viewport always counts.
    * @default 'clipping-ancestors'
    */
-  collisionBoundary?: Boundary | undefined;
+  collisionBoundary?: Boundary | null | undefined;
   /**
    * Space to keep from the edges of the boundary.
    * @default 5
@@ -116,7 +116,8 @@ export interface AnchorOptions {
       ) => ClientRectObject | null | undefined)
     | undefined;
   /**
-   * Called after each time the floating element is positioned.
+   * Called after each time the floating element is positioned, including before
+   * `anchor()` returns.
    */
   onPosition?: ((position: PositionResult) => void) | undefined;
 }

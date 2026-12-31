@@ -244,6 +244,14 @@ export function getRectKey({left, top, width, height}: ClientRectObject) {
   return [left, top, width, height].join();
 }
 
+interface TrackElementsOptions {
+  ancestorScroll?: boolean | undefined;
+  ancestorResize?: boolean | undefined;
+  elementResize?: boolean | undefined;
+  layoutShift?: boolean | undefined;
+  animationFrame?: boolean | undefined;
+}
+
 /**
  * Calls `update` whenever either element may have moved or resized. Shared by
  * `autoUpdate` and `trackPosition`.
@@ -253,11 +261,13 @@ export function trackElements(
   floating: Element | null | undefined,
   ancestors: Set<EventTarget>,
   update: () => void,
-  ancestorScroll: boolean,
-  ancestorResize: boolean,
-  elementResize: boolean,
-  layoutShift: boolean,
-  referenceResize: boolean,
+  {
+    ancestorScroll = true,
+    ancestorResize = true,
+    elementResize = typeof ResizeObserver === 'function',
+    layoutShift = typeof IntersectionObserver === 'function',
+    animationFrame,
+  }: TrackElementsOptions = {},
 ): () => void {
   const moveWindow = reference && layoutShift && getWindow(reference);
   let resizeObserver: ResizeObserver | null = null;
@@ -425,7 +435,7 @@ export function trackElements(
       run();
     });
 
-    reference && referenceResize && resizeObserver.observe(reference);
+    reference && !animationFrame && resizeObserver.observe(reference);
     floating && resizeObserver.observe(floating);
   }
 

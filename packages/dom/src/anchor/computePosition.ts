@@ -10,6 +10,7 @@ import {
   isElement,
   isHTMLElement,
   isOverflowElement,
+  isOverflowStyle,
   isTopLayer,
 } from '@floating-ui/utils/dom';
 
@@ -30,22 +31,6 @@ import type {
   ReferenceElement,
   Side,
 } from './types';
-
-/** Options that Base UI needs and `anchor()` doesn't document. */
-export interface ComputePositionOptions extends AnchorOptions {
-  shift?: {
-    /**
-     * Move freely along the side axis instead of changing side.
-     * @default false
-     */
-    crossAxis?: boolean | undefined;
-    /**
-     * Shift inside the layout viewport, which ignores pinch zoom and
-     * on-screen keyboards, instead of the visual viewport.
-     */
-    rootBoundary?: 'layoutViewport' | undefined;
-  };
-}
 
 const OPPOSITE = {
   top: 'bottom',
@@ -105,7 +90,7 @@ function getAncestors(element: Element, position: string) {
       if (
         getNodeName(node) !== 'body' &&
         isHTMLElement(node) &&
-        isOverflowElement(node)
+        isOverflowStyle(style)
       ) {
         clippers.push(node);
       }
@@ -118,13 +103,9 @@ function getAncestors(element: Element, position: string) {
 /**
  * The area an element is visible in, in client coordinates.
  */
-function getClip(
-  element: Element,
-  clippers: Array<Element | Rect>,
-  rootBoundary?: 'layoutViewport',
-) {
+function getClip(element: Element, clippers: Array<Element | Rect>) {
   const visualOffsets = getVisualOffsets(getWindow(element));
-  const viewport = getViewportRect(element, 'absolute', rootBoundary);
+  const viewport = getViewportRect(element, 'absolute');
   let left = viewport.x;
   let top = viewport.y;
   let right = left + viewport.width;
@@ -161,14 +142,14 @@ function getClip(
 export function computePosition(
   reference: ReferenceElement,
   floating: HTMLElement,
-  options: ComputePositionOptions = {},
+  options: AnchorOptions = {},
 ): PositionResult {
   const {
     side: sideOption = 'bottom',
     align: initialAlign = 'center',
     sideOffset = 0,
     alignOffset = 0,
-    collisionBoundary = 'clipping-ancestors',
+    collisionBoundary,
     collisionPadding = 5,
     collisionAvoidance: {
       side: avoidSide = 'flip',
@@ -181,7 +162,6 @@ export function computePosition(
     positionMethod = 'absolute',
     direction,
     getAnchorRect,
-    shift: shiftOptions,
   } = options;
 
   const flipsSide = avoidSide === 'flip';
@@ -191,13 +171,13 @@ export function computePosition(
   const flipsAlign = avoidAlign === 'flip' && !shiftsSide;
   const shiftsAlign = avoidAlign !== 'none';
   const canShift = shiftsAlign || shiftsSide;
-  const isDetachable = sticky || shiftOptions?.crossAxis;
-  const crossShift = canShift && (isDetachable || shiftsSide);
+  const crossShift = canShift && (sticky || shiftsSide);
 
   const html = getDocumentElement(floating);
   const win = getWindow(floating);
   const dpr = win.devicePixelRatio || 1;
   const referenceElement = unwrapElement(reference) as Element | undefined;
+  const isVirtual = referenceElement !== reference;
   const layoutDirection = getComputedStyle(floating).direction;
   const rtl = layoutDirection === 'rtl';
   const initialSide = getPhysicalSide(
@@ -206,7 +186,7 @@ export function computePosition(
   );
   const {container, clippers} = getAncestors(floating, positionMethod);
   const boundary: Array<Element | Rect> =
-    collisionBoundary === 'clipping-ancestors'
+    !collisionBoundary || collisionBoundary === 'clipping-ancestors'
       ? clippers
       : ([] as Array<Element | Rect>).concat(collisionBoundary);
 
@@ -215,7 +195,6 @@ export function computePosition(
   let originY!: number;
   let scale!: {x: number; y: number};
   let clip!: ReturnType<typeof getClip>;
-  let shiftClip!: typeof clip;
   let clientRect!: ClientRectObject;
   let dimensions!: Dimensions;
   // The anchor's rect in client coordinates, and in that space.
@@ -261,7 +240,7 @@ export function computePosition(
       scale = {x: scale.x * relativeZoom, y: scale.y * relativeZoom};
     } else {
       const htmlRect = html.getBoundingClientRect();
-      const visualOffsets = getVisualOffsets(getWindow(floating));
+      const visualOffsets = getVisualOffsets(win);
       const isFixed = positionMethod === 'fixed';
       scale = createCoords(zoom);
       // `left` holds the width of a scrollbar on the left, which offsets fixed
@@ -272,9 +251,6 @@ export function computePosition(
     }
 
     clip = getClip(floating, boundary);
-    shiftClip = shiftOptions?.rootBoundary
-      ? getClip(floating, boundary, shiftOptions.rootBoundary)
-      : clip;
     clientRect = reference.getBoundingClientRect() as ClientRectObject;
     dimensions = getCssDimensions(floating);
   }
@@ -383,7 +359,7 @@ export function computePosition(
   }
 
   function shift() {
-    const overflow = getOverflow(shiftClip);
+    const overflow = getOverflow(clip);
     const {x, y} = position;
 
     (['x', 'y'] as const).forEach((shiftAxis) => {
@@ -396,7 +372,7 @@ export function computePosition(
       }
 
       // Stop before the popup detaches from its anchor.
-      if (!isDetachable) {
+      if (!sticky) {
         let before = 0;
         let after = 0;
         if (!isSideAxis) {
@@ -468,7 +444,7 @@ export function computePosition(
     const overflow = getOverflow(clip, true);
     const overflows: number[] = [];
 
-    if (flipsSide && !shiftOptions?.crossAxis) {
+    if (flipsSide) {
       overflows.push(overflow[side]);
     }
 
@@ -548,8 +524,14 @@ export function computePosition(
       (Math.round((start + length) * dpr) - Math.round(start * dpr)) / dpr;
 
     isSized = true;
-    style.setProperty('--available-width', `${getAvailable('x')}px`);
-    style.setProperty('--available-height', `${getAvailable('y')}px`);
+    style.setProperty(
+      '--available-width',
+      `${Math.max(0, getAvailable('x'))}px`,
+    );
+    style.setProperty(
+      '--available-height',
+      `${Math.max(0, getAvailable('y'))}px`,
+    );
     style.setProperty('--anchor-width', `${snap(anchor.x, anchor.width)}px`);
     style.setProperty('--anchor-height', `${snap(anchor.y, anchor.height)}px`);
 
@@ -666,14 +648,26 @@ export function computePosition(
     side,
     align,
     anchorHidden: visibility.some(([element, {left, top, width, height}]) => {
-      const visible = getClip(
+      const {clippers} = getAncestors(
         element,
-        getAncestors(element, getComputedStyle(element).position).clippers,
+        getComputedStyle(element).position,
       );
+      // It can scroll the virtual anchor out of view, such as an editor's caret.
+      if (
+        isVirtual &&
+        element === referenceElement &&
+        isOverflowElement(element)
+      ) {
+        clippers.push(element);
+      }
+      const visible = getClip(element, clippers);
+      // A point is visible at the edge, unlike an element without a size. A range
+      // in hidden content is empty at the origin.
+      const pointSize = isVirtual && (left || top) ? 1 : 0;
       return (
-        visible.top >= top + height ||
+        visible.top >= top + (height || pointSize) ||
         visible.bottom <= top ||
-        visible.left >= left + width ||
+        visible.left >= left + (width || pointSize) ||
         visible.right <= left
       );
     }),

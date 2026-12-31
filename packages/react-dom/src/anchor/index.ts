@@ -1,3 +1,20 @@
 export {useAnchor} from './useAnchor';
 export type {UseAnchorOptions, UseAnchorReturn} from './useAnchor';
-export type * from '@floating-ui/dom/anchor';
+// Listed, as `*` would also declare the `anchor` value in the bundled types.
+export type {
+  Align,
+  AnchorOptions,
+  AnchorReturn,
+  Boundary,
+  ClientRectObject,
+  CollisionAvoidance,
+  Dimensions,
+  OffsetFunction,
+  Padding,
+  PhysicalSide,
+  PositionResult,
+  Rect,
+  ReferenceElement,
+  Side,
+  VirtualElement,
+} from '@floating-ui/dom/anchor';

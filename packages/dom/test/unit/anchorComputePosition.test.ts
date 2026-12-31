@@ -25,6 +25,8 @@ describe('computePosition', () => {
   afterEach(() => {
     document.body.replaceChildren();
     document.body.removeAttribute('style');
+    window.scrollTo?.(0, 0);
+    vi.restoreAllMocks();
   });
 
   function compute(
@@ -420,14 +422,188 @@ describe('computePosition', () => {
         window.scrollTo(0, 90);
         anchor.style.top = '150px';
 
-        try {
-          expect(document.documentElement.scrollTop).toBe(90);
-          expect(getGap(positionMethod)).toEqual({x: 0, y: 10});
-        } finally {
-          window.scrollTo(0, 0);
-        }
+        expect(document.documentElement.scrollTop).toBe(90);
+        expect(getGap(positionMethod)).toEqual({x: 0, y: 10});
       },
     );
+
+    test.each(['absolute', 'fixed'] as const)(
+      'positions a %s floating on a scrolled page',
+      (positionMethod) => {
+        document.body.style.height = '5000px';
+        anchor.style.top = '250px';
+        window.scrollTo(0, 90);
+
+        expect(document.documentElement.scrollTop).toBe(90);
+        expect(getGap(positionMethod)).toEqual({x: 0, y: 10});
+      },
+    );
+
+    test.each([
+      {direction: 'ltr', start: 100, end: 150},
+      {direction: 'rtl', start: 150, end: 100},
+    ])('aligns to the $direction start and end', ({direction, start, end}) => {
+      floating.style.direction = direction;
+
+      expect(compute('top', 'start')).toMatchObject({align: 'start', x: start});
+      expect(compute('top', 'end')).toMatchObject({align: 'end', x: end});
+    });
+
+    test('offsets the alignment away from the edge it is aligned to', () => {
+      expect(compute('top', 'start', {alignOffset: 10}).x).toBe(110);
+      expect(compute('top', 'end', {alignOffset: 10}).x).toBe(140);
+    });
+
+    test('offsets by the result of a function', () => {
+      const sideOffset = vi.fn(() => 7);
+
+      expect(
+        compute('top', 'start', {sideOffset, alignOffset: () => 9}),
+      ).toMatchObject({x: 109, y: window.innerHeight - 87});
+      expect(sideOffset).toHaveBeenCalledWith({
+        side: 'top',
+        align: 'start',
+        anchor: {width: 100, height: 20},
+        floating: {width: 50, height: 40},
+      });
+    });
+
+    test('leaves with its anchor unless it is sticky', () => {
+      anchor.style.left = '-200px';
+
+      // Stops at the edge of the anchor.
+      expect(compute('top', 'start').x).toBe(-100);
+      expect(compute('top', 'start', {sticky: true}).x).toBe(5);
+
+      anchor.style.top = `${window.innerHeight + 100}px`;
+      const collisionAvoidance = {side: 'none'} as const;
+      expect(compute('bottom', 'start', {collisionAvoidance}).y).toBe(
+        window.innerHeight + 120,
+      );
+      expect(
+        compute('bottom', 'start', {collisionAvoidance, sticky: true}).y,
+      ).toBe(window.innerHeight - 45);
+    });
+
+    test('moves over the anchor with side: shift', () => {
+      expect(
+        compute('bottom', 'start', {collisionAvoidance: {side: 'shift'}}),
+      ).toMatchObject({side: 'bottom', y: window.innerHeight - 45});
+    });
+
+    test.each([
+      {fallbackAxisSide: 'start', side: 'left'},
+      {fallbackAxisSide: 'end', side: 'right'},
+      {fallbackAxisSide: 'none', side: 'bottom'},
+    ] as const)(
+      'falls back to $side with fallbackAxisSide: $fallbackAxisSide',
+      ({fallbackAxisSide, side}) => {
+        floating.style.height = `${window.innerHeight - 10}px`;
+        anchor.style.top = '200px';
+
+        expect(
+          compute('bottom', 'center', {collisionAvoidance: {fallbackAxisSide}})
+            .side,
+        ).toBe(side);
+      },
+    );
+
+    describe('collision boundary', () => {
+      const collisionAvoidance = {side: 'none', align: 'shift'} as const;
+
+      test('stays inside an element, or where several overlap', () => {
+        const wide = appendContainer(
+          'position: absolute; left: 0; top: 0; width: 140px; height: 700px;',
+        );
+        const narrow = appendContainer(
+          'position: absolute; left: 0; top: 0; width: 130px; height: 700px;',
+        );
+        const options = {collisionPadding: 0, collisionAvoidance};
+
+        expect(
+          compute('top', 'start', {...options, collisionBoundary: wide}).x,
+        ).toBe(90);
+        expect(
+          compute('top', 'start', {
+            ...options,
+            collisionBoundary: [wide, narrow],
+          }).x,
+        ).toBe(80);
+      });
+
+      test('uses the clipping ancestors when it is null', () => {
+        expect(compute('bottom', 'center', {collisionBoundary: null})).toEqual(
+          compute('bottom', 'center'),
+        );
+      });
+
+      test('takes a padding per side', () => {
+        const options = {
+          collisionBoundary: new DOMRect(0, 0, 140, window.innerHeight),
+          collisionAvoidance,
+        };
+
+        expect(
+          compute('top', 'start', {...options, collisionPadding: {right: 20}})
+            .x,
+        ).toBe(70);
+        expect(
+          compute('top', 'start', {...options, collisionPadding: {left: 20}}).x,
+        ).toBe(90);
+      });
+    });
+
+    describe('CSS variables', () => {
+      const getVariable = (name: string) =>
+        floating.style.getPropertyValue(name);
+
+      test('are the sizes and the point that faces the anchor', () => {
+        const {clientWidth} = document.documentElement;
+        compute('top', 'start', {sideOffset: 4});
+
+        expect(getVariable('--anchor-width')).toBe('100px');
+        expect(getVariable('--anchor-height')).toBe('20px');
+        expect(getVariable('--available-width')).toBe(`${clientWidth - 10}px`);
+        expect(getVariable('--available-height')).toBe(
+          `${window.innerHeight - 49}px`,
+        );
+        expect(getVariable('--transform-origin')).toBe('0% calc(100% + 4px)');
+      });
+
+      test('keep limiting the size when there is no space', () => {
+        anchor.style.top = `${window.innerHeight + 20}px`;
+        floating.style.maxHeight = 'var(--available-height)';
+        compute('bottom', 'start', {collisionAvoidance: {side: 'none'}});
+
+        expect(getVariable('--available-height')).toBe('0px');
+        expect(floating.offsetHeight).toBe(0);
+      });
+    });
+
+    describe('a hidden virtual anchor', () => {
+      function isHidden(rect: DOMRect, contextElement?: Element) {
+        const virtual = {getBoundingClientRect: () => rect, contextElement};
+        return computePosition(virtual, floating).anchorHidden;
+      }
+
+      test('is visible as a point at the edge', () => {
+        expect(isHidden(new DOMRect(0, 100))).toBe(false);
+        expect(isHidden(new DOMRect(100, 0))).toBe(false);
+        expect(isHidden(new DOMRect(-1, 100))).toBe(true);
+        expect(isHidden(new DOMRect(window.innerWidth, 100))).toBe(true);
+      });
+
+      test('is clipped by the context element that scrolls it', () => {
+        const editor = appendContainer(
+          'position: absolute; left: 0; top: 100px; width: 200px; height: 200px; overflow: auto;',
+        );
+
+        expect(isHidden(new DOMRect(0, 150, 0, 20), editor)).toBe(false);
+        expect(isHidden(new DOMRect(0, 40, 0, 20), editor)).toBe(true);
+        editor.style.overflow = 'visible';
+        expect(isHidden(new DOMRect(0, 40, 0, 20), editor)).toBe(false);
+      });
+    });
 
     test('finds the containing block of its position method before it is applied', () => {
       const container = appendContainer(

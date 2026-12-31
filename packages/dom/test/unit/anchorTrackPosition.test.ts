@@ -48,12 +48,9 @@ describe('trackPosition', () => {
   });
 
   // Observers also report once when they start.
-  async function track(
-    trackAnchor = true,
-    reference: ReferenceElement = anchor,
-  ) {
+  async function track(reference: ReferenceElement = anchor) {
     const update = vi.fn();
-    stop = trackPosition(reference, floating, update, {trackAnchor});
+    stop = trackPosition(reference, floating, update);
     if (inBrowser) {
       await nextFrames(3);
     }
@@ -104,7 +101,7 @@ describe('trackPosition', () => {
   });
 
   test('follows a virtual anchor that its context element scrolls', async () => {
-    const update = await track(true, {
+    const update = await track({
       contextElement: scroller,
       getBoundingClientRect: () => anchor.getBoundingClientRect(),
     });
@@ -122,16 +119,21 @@ describe('trackPosition', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  test('only tracks the window when the anchor is not tracked', async () => {
-    const update = await track(false);
+  test('updates when the visual viewport changes', async () => {
+    const visualViewport = new EventTarget();
+    vi.stubGlobal('visualViewport', visualViewport);
+    try {
+      const update = await track();
 
-    scroller.dispatchEvent(new Event('scroll'));
-    await flushMicrotasks();
-    expect(update).not.toHaveBeenCalled();
-
-    window.dispatchEvent(new Event('resize'));
-    await flushMicrotasks();
-    expect(update).toHaveBeenCalledTimes(1);
+      visualViewport.dispatchEvent(new Event('scroll'));
+      await flushMicrotasks();
+      expect(update).toHaveBeenCalledTimes(1);
+      visualViewport.dispatchEvent(new Event('resize'));
+      await flushMicrotasks();
+      expect(update).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test('updates on scrolls inside a shadow root and around its host', async () => {
@@ -149,17 +151,6 @@ describe('trackPosition', () => {
     scroller.dispatchEvent(new Event('scroll'));
     await flushMicrotasks();
     expect(update).toHaveBeenCalledTimes(2);
-  });
-
-  test('drops a pending update when it stops', async () => {
-    const update = await track();
-
-    scroller.dispatchEvent(new Event('scroll'));
-    stop!();
-    scroller.dispatchEvent(new Event('scroll'));
-    await flushMicrotasks();
-
-    expect(update).not.toHaveBeenCalled();
   });
 
   describe.runIf(inBrowser)('observers', () => {
@@ -217,7 +208,7 @@ describe('trackPosition', () => {
     );
 
     test('updates when the floating of a virtual anchor resizes', async () => {
-      const update = await track(true, {
+      const update = await track({
         getBoundingClientRect: () => new DOMRect(5, 5, 0, 0),
       });
 

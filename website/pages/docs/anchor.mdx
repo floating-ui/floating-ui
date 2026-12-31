@@ -81,6 +81,12 @@ setOptions({side: 'top', align: 'start', sideOffset: 8});
 `translate` on the floating element. `transform` is free for your
 own animations.
 
+Don't transition `translate`, or the floating element slides in
+from the corner of the page and lags behind when scrolling. Both
+`transition: all` and Tailwind's `transition` and
+`transition-transform` include it, so list the properties
+instead, such as `transition: transform 0.2s, opacity 0.2s`.
+
 These attributes are set on the floating element:
 
 | Attribute            | Value                                  |
@@ -99,6 +105,10 @@ And these CSS variables:
 
 ```css
 .menu {
+  box-sizing: border-box;
+  /* Otherwise, a narrow container can wrap the text. */
+  width: max-content;
+  max-width: var(--available-width);
   min-width: var(--anchor-width);
   max-height: var(--available-height);
   overflow: auto;
@@ -109,6 +119,25 @@ And these CSS variables:
   visibility: hidden;
 }
 ```
+
+`stop(){:js}` leaves the styles and attributes on the element.
+
+### Large popups
+
+The variables are inherited, so an update also recalculates the
+styles of everything inside the floating element. That's only
+noticeable with thousands of elements. If nothing inside reads a
+variable, you can turn its inheritance off:
+
+```css
+@property --available-height {
+  syntax: '*';
+  inherits: false;
+}
+```
+
+This applies to the whole page, including to other libraries that
+use the same name.
 
 ## Dropdown menu
 
@@ -135,7 +164,9 @@ const {stop} = anchor(button, menu, {
 ## Arrow
 
 Pass an element inside the floating element. `anchor(){:js}`
-moves it along the edge, and your CSS places it on the edge:
+moves it along the edge, and your CSS places it on the edge.
+`overflow` on the floating element would clip it, so let an
+element inside scroll instead:
 
 ```js
 anchor(button, tooltip, {arrow: arrowElement, sideOffset: 8});
@@ -158,21 +189,22 @@ anchor(button, tooltip, {arrow: arrowElement, sideOffset: 8});
 
 ## Options
 
-| Option               | Default                | Description                                                                                 |
-| -------------------- | ---------------------- | ------------------------------------------------------------------------------------------- |
-| `side`               | `'bottom'`             | `'top'`, `'right'`, `'bottom'`, `'left'`, `'inline-start'` or `'inline-end'`                |
-| `align`              | `'center'`             | `'start'`, `'center'` or `'end'`                                                            |
-| `sideOffset`         | `0`                    | Distance from the anchor. A number, or a function of `{side, align, anchor, floating}`      |
-| `alignOffset`        | `0`                    | Distance along the alignment axis. Same types as `sideOffset`                               |
-| `collisionPadding`   | `5`                    | Space to keep from the edges of the boundary. A number, or an object with a number per side |
-| `collisionBoundary`  | `'clipping-ancestors'` | An element, an array of elements or a rect to stay inside                                   |
-| `collisionAvoidance` | See below              | What to do when the floating element doesn't fit                                            |
-| `sticky`             | `false`                | Stay in view after the anchor scrolls out of view                                           |
-| `arrow`              |                        | An element inside the floating element                                                      |
-| `arrowPadding`       | `5`                    | Space to keep between the arrow and the corners                                             |
-| `positionMethod`     | `'absolute'`           | `'absolute'` or `'fixed'`                                                                   |
-| `direction`          | From CSS               | The direction that `'inline-start'` and `'inline-end'` resolve to                           |
-| `onPosition`         |                        | Called with the result after each update                                                    |
+| Option               | Default                | Description                                                                                                              |
+| -------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `side`               | `'bottom'`             | `'top'`, `'right'`, `'bottom'`, `'left'`, `'inline-start'` or `'inline-end'`                                             |
+| `align`              | `'center'`             | `'start'`, `'center'` or `'end'`                                                                                         |
+| `sideOffset`         | `0`                    | Distance from the anchor. A number, or a function of `{side, align, anchor, floating}`                                   |
+| `alignOffset`        | `0`                    | Distance along the alignment axis. Same types as `sideOffset`                                                            |
+| `collisionPadding`   | `5`                    | Space to keep from the edges of the boundary. A number, or an object with a number per side, where missing sides are `0` |
+| `collisionBoundary`  | `'clipping-ancestors'` | An element, an array of elements or a rect to stay inside                                                                |
+| `collisionAvoidance` | See below              | What to do when the floating element doesn't fit                                                                         |
+| `sticky`             | `false`                | Stay in view after the anchor scrolls out of view                                                                        |
+| `arrow`              |                        | An element inside the floating element                                                                                   |
+| `arrowPadding`       | `5`                    | Space to keep between the arrow and the corners                                                                          |
+| `positionMethod`     | `'absolute'`           | `'absolute'` or `'fixed'`                                                                                                |
+| `direction`          | From CSS               | The direction that `'inline-start'` and `'inline-end'` resolve to                                                        |
+| `getAnchorRect`      |                        | A function of `(reference, side)` that returns a rect to use instead of the anchor's                                     |
+| `onPosition`         |                        | Called with the [result](#onposition) after each update                                                                  |
 
 ### collisionAvoidance
 
@@ -197,3 +229,17 @@ anchor(button, menu, {
 `side` and `align` work separately. With only `side: 'none'`, the
 alignment still flips, so pass `align: 'none'` as well to keep
 both.
+
+### onPosition
+
+Called after each update, including the first one, before
+`anchor(){:js}` returns:
+
+| Property           | Description                                               |
+| ------------------ | --------------------------------------------------------- |
+| `x`, `y`           | The `translate` of the floating element                   |
+| `width`, `height`  | The size of the floating element                          |
+| `side`, `align`    | The placement after avoiding collisions                   |
+| `anchorHidden`     | Whether the anchor is out of view                         |
+| `arrowX`, `arrowY` | The position of the arrow. Only one is set                |
+| `arrowUncentered`  | Whether the arrow can't point to the center of the anchor |

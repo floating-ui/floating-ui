@@ -27,8 +27,8 @@ export interface UseAnchorOptions extends AnchorOptions {
    */
   enabled?: boolean | undefined;
   /**
-   * Called with the exact coordinates each time they're computed. A new
-   * function doesn't recompute the position.
+   * Called each time the position is computed, unless a render computed the same
+   * one again. A new function doesn't recompute it.
    */
   onPosition?: ((position: PositionResult) => void) | undefined;
 }
@@ -41,8 +41,8 @@ export interface UseAnchorReturn {
    */
   floatingStyles: React.CSSProperties;
   /**
-   * The side after avoiding collisions. Before the first position, the
-   * requested one.
+   * The side after avoiding collisions. The requested one before the first
+   * position, and the last one while closed.
    */
   side: PhysicalSide;
   align: Align;
@@ -84,10 +84,9 @@ export function useAnchor(
   }));
   const renderedRef = React.useRef(rendered);
 
-  const latest = {anchorOptions, onPosition};
-  const latestRef = React.useRef(latest);
+  const onPositionRef = React.useRef(onPosition);
   useInsertionEffect(() => {
-    latestRef.current = latest;
+    onPositionRef.current = onPosition;
   });
   // Set while the elements are tracked.
   const anchorRef = React.useRef<AnchorReturn | null>(null);
@@ -95,65 +94,74 @@ export function useAnchor(
   const isInEffectRef = React.useRef(false);
   const positionRef = React.useRef<PositionResult | null>(null);
 
-  const handlePosition = React.useCallback(
-    (position: PositionResult) => {
-      positionRef.current = position;
-      const {side, align, anchorHidden, arrowUncentered} = position;
-      const next = {side, align, anchorHidden, arrowUncentered};
-      if (!isEqual(renderedRef.current, next)) {
-        renderedRef.current = next;
-        if (isInEffectRef.current) {
-          setRendered(next);
-        } else {
-          // Rendered in the same frame as the coordinates.
-          ReactDOM.flushSync(() => setRendered(next));
-        }
+  function render(next: Rendered) {
+    if (!isEqual(renderedRef.current, next)) {
+      renderedRef.current = next;
+      if (isInEffectRef.current) {
+        setRendered(next);
+      } else {
+        // Rendered in the same frame as the coordinates.
+        ReactDOM.flushSync(() => setRendered(next));
       }
-
-      // The render can position again, or stop tracking.
-      if (positionRef.current === position) {
-        latestRef.current.onPosition?.(position);
-      }
-    },
-    [latestRef],
-  );
-
-  useLayoutEffect(() => {
-    if (
-      anchorRef.current &&
-      !isEqual(currentOptionsRef.current, anchorOptions)
-    ) {
-      currentOptionsRef.current = anchorOptions;
-      isInEffectRef.current = true;
-      anchorRef.current.setOptions({
-        ...anchorOptions,
-        onPosition: handlePosition,
-      });
-      isInEffectRef.current = false;
     }
-  });
+  }
+
+  function handlePosition(position: PositionResult) {
+    // Otherwise, setting state in `onPosition` would render forever when a new
+    // function in the options recomputes the position each time.
+    const isRepeated =
+      isInEffectRef.current && isEqual(positionRef.current, position);
+    positionRef.current = position;
+    const {side, align, anchorHidden, arrowUncentered} = position;
+    render({side, align, anchorHidden, arrowUncentered});
+
+    // The render can position again, or stop tracking.
+    if (!isRepeated && positionRef.current === position) {
+      onPositionRef.current?.(position);
+    }
+  }
 
   useLayoutEffect(() => {
     if (!isActive) {
+      // Reset while it's closed: an effect of the render that opens it runs
+      // before the new position renders, and could close it again.
+      isInEffectRef.current = true;
+      render({
+        ...renderedRef.current,
+        anchorHidden: false,
+        arrowUncentered: false,
+      });
+      isInEffectRef.current = false;
       return;
     }
 
-    const options = latestRef.current.anchorOptions;
-    currentOptionsRef.current = options;
-    isInEffectRef.current = true;
-    const instance = anchor(reference!, floating!, {
-      ...options,
-      onPosition: handlePosition,
-    });
-    isInEffectRef.current = false;
-    anchorRef.current = instance;
-
     return () => {
-      instance.stop();
+      anchorRef.current?.stop();
       anchorRef.current = null;
       positionRef.current = null;
     };
-  }, [isActive, reference, floating, handlePosition, latestRef]);
+  }, [isActive, reference, floating]);
+
+  // After the effect above, which stops tracking the previous elements.
+  useLayoutEffect(() => {
+    const instance = anchorRef.current;
+    if (
+      !isActive ||
+      (instance && isEqual(currentOptionsRef.current, anchorOptions))
+    ) {
+      return;
+    }
+
+    const nextOptions = {...anchorOptions, onPosition: handlePosition};
+    currentOptionsRef.current = anchorOptions;
+    isInEffectRef.current = true;
+    if (instance) {
+      instance.setOptions(nextOptions);
+    } else {
+      anchorRef.current = anchor(reference!, floating!, nextOptions);
+    }
+    isInEffectRef.current = false;
+  });
 
   // Deferred, so that it can be called in effects, where `flushSync` can't.
   const update = React.useCallback(() => {

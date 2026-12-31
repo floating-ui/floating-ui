@@ -53,61 +53,45 @@ export function autoUpdate(
   update: () => void,
   options: AutoUpdateOptions = {},
 ) {
-  const {
-    ancestorScroll = true,
-    ancestorResize = true,
-    elementResize = typeof ResizeObserver === 'function',
-    layoutShift = typeof IntersectionObserver === 'function',
-    animationFrame = false,
-  } = options;
-
+  const {animationFrame} = options;
   const referenceEl = unwrapElement(reference);
   // Each instance listens on the scroll containers themselves instead of sharing
   // a listener: one that runs earlier or later than the order of registration
   // can measure before another listener, or a parent floating element's update,
   // has moved the elements.
   const ancestors = new Set<EventTarget>();
-  if (ancestorScroll || ancestorResize) {
-    [referenceEl, floating].forEach((element) => {
-      if (element) {
-        getOverflowAncestors(element).forEach((ancestor) =>
-          ancestors.add(ancestor),
-        );
-      }
-    });
-  }
+  [referenceEl, floating].forEach((element) => {
+    if (element) {
+      getOverflowAncestors(element).forEach((ancestor) =>
+        ancestors.add(ancestor),
+      );
+    }
+  });
 
   const stopTracking = trackElements(
     referenceEl,
     floating,
     ancestors,
     update,
-    ancestorScroll,
-    ancestorResize,
-    elementResize,
-    layoutShift,
-    !animationFrame,
+    options,
   );
   let frameId = 0;
   let frameRect: string | undefined;
-  let stopped = false;
 
   function frameLoop() {
+    // Before the update, which can call the cleanup function.
+    frameId = requestAnimationFrame(frameLoop);
     const nextRect = getRectKey(reference.getBoundingClientRect());
     if (frameRect && frameRect !== nextRect) {
       update();
     }
     frameRect = nextRect;
-    if (!stopped) {
-      frameId = requestAnimationFrame(frameLoop);
-    }
   }
 
   animationFrame && frameLoop();
   update();
 
   return () => {
-    stopped = true;
     stopTracking();
     animationFrame && cancelAnimationFrame(frameId);
   };

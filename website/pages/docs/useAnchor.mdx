@@ -5,7 +5,8 @@
 Positions a tooltip, popover, menu or select next to its anchor
 in React. Start here for these, and use
 [`useFloating`](/docs/useFloating) when you need middleware or
-`@floating-ui/react`. Scrolling doesn't render your component.
+`@floating-ui/react`. Scrolling only renders your component when
+the side, the alignment or the visibility of the anchor changes.
 
 ```js
 import {useAnchor} from '@floating-ui/react-dom/anchor';
@@ -46,7 +47,8 @@ again. Nothing is positioned while either element is `null`.
 
 The hook sets `translate` on the floating element itself.
 `floatingStyles` only has the styles that stay the same, so don't
-set `translate` in your own styles. `transform` is free to use.
+set or [transition](/docs/anchor#styling) `translate` in your own
+styles. `transform` is free to use.
 
 It also sets the
 [attributes and CSS variables](/docs/anchor#styling) of
@@ -97,9 +99,10 @@ your own styles.
 
 ### onPosition
 
-Called with the exact coordinates and sizes each time they're
+Called with the [result](/docs/anchor#onposition) each time it's
 computed, which can be on every scroll event. Setting state here
-renders each time.
+renders each time. It isn't called when a render computes the
+same result again.
 
 ### Changing options
 
@@ -186,8 +189,12 @@ const {floatingStyles, side, align} = useAnchor(
   render on every scroll event. Use `onPosition`.
 - `open` becomes `enabled`, which stays `true` during an exit
   animation.
-- There's no `isPositioned`. The first paint is already in
-  position.
+- There's no `isPositioned`. When it opens on the client, the
+  first paint is already in position.
+- It also tries the perpendicular sides, and lets the floating
+  element leave with its anchor. For the behavior above, pass
+  `collisionAvoidance: {fallbackAxisSide: 'none'}` and
+  `sticky: true`.
 
 Keep using `useFloating(){:js}` if you need middleware, or the
 interaction hooks and `<FloatingArrow>{:js}` from

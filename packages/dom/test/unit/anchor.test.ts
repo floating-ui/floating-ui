@@ -24,6 +24,9 @@ afterEach(() => {
   stop?.();
   stop = undefined;
   document.body.replaceChildren();
+  document.body.removeAttribute('style');
+  window.scrollTo?.(0, 0);
+  vi.restoreAllMocks();
 });
 
 async function nextFrames(count = 5) {
@@ -150,7 +153,6 @@ describe.runIf(inBrowser)('layout', () => {
     expect(floating.getBoundingClientRect()).toMatchObject({x: 320, y: 90});
     // Moving restarts an observer, but no listeners.
     expect(add).not.toHaveBeenCalled();
-    add.mockRestore();
   });
 
   test('starting again ignores the space it had before', () => {
@@ -273,7 +275,6 @@ describe.runIf(inBrowser)('layout', () => {
     window.scrollTo(0, 0);
     await nextFrames();
     expect(floating.hasAttribute('data-anchor-hidden')).toBe(false);
-    document.body.style.height = '';
   });
 
   test.each(['ltr', 'rtl'] as const)('resolves a logical side in %s', (dir) => {
@@ -288,17 +289,17 @@ describe.runIf(inBrowser)('layout', () => {
     expect(floating.dataset.side).toBe(side);
   });
 
-  test('accounts for CSS zoom', () => {
-    if (!('currentCSSZoom' in floating)) {
-      return;
-    }
-    (floating.style as any).zoom = '2';
-    start();
+  test.runIf(inBrowser && 'currentCSSZoom' in document.body)(
+    'accounts for CSS zoom',
+    () => {
+      (floating.style as any).zoom = '2';
+      start();
 
-    const [a, f] = getRects();
-    expect(f.top).toBe(a.bottom);
-    expect(f.left).toBe(a.left - 10);
-  });
+      const [a, f] = getRects();
+      expect(f.top).toBe(a.bottom);
+      expect(f.left).toBe(a.left - 10);
+    },
+  );
 
   test('does not report a loop when an update resizes the floating element', async () => {
     const loopErrors: string[] = [];
