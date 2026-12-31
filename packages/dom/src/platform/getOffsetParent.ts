@@ -65,7 +65,8 @@ export function getOffsetParent(
   } while (
     offsetParent &&
     isTableElement(offsetParent) &&
-    isStaticPositioned(offsetParent)
+    isStaticPositioned(offsetParent) &&
+    !isContainingBlock(offsetParent)
   );
 
   if (!offsetParent) {
