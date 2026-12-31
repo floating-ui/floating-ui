@@ -1,4 +1,5 @@
 import {
+  type Axis,
   evaluate,
   getAlignment,
   getSide,
@@ -7,6 +8,7 @@ import {
   min,
 } from '@floating-ui/utils';
 
+import {axisProps} from '../constants';
 import type {DetectOverflowOptions} from '../detectOverflow';
 import type {Derivable, Middleware, MiddlewareState} from '../types';
 
@@ -51,80 +53,64 @@ export const size = (
   async fn(state) {
     const {placement, rects, platform, elements} = state;
 
-    const {apply = () => {}, ...detectOverflowOptions} = evaluate(
-      options,
-      state,
-    );
+    const {apply, ...detectOverflowOptions} = evaluate(options, state);
 
     const overflow = await platform.detectOverflow(
       state,
       detectOverflowOptions,
     );
-    const side = getSide(placement);
+    const {floating} = rects;
     const alignment = getAlignment(placement);
-    const isYAxis = getSideAxis(placement) === 'y';
-    const {width, height} = rects.floating;
-
-    let heightSide: 'top' | 'bottom';
-    let widthSide: 'left' | 'right';
-
-    if (isYAxis) {
-      heightSide = side as 'top' | 'bottom';
-      widthSide =
-        alignment ===
-        ((await platform.isRTL?.(elements.floating)) ? 'start' : 'end')
-          ? 'left'
-          : 'right';
-    } else {
-      widthSide = side as 'left' | 'right';
-      heightSide = alignment === 'end' ? 'top' : 'bottom';
-    }
-
-    const maximumClippingHeight = height - overflow.top - overflow.bottom;
-    const maximumClippingWidth = width - overflow.left - overflow.right;
-
-    const overflowAvailableHeight = min(
-      height - overflow[heightSide],
-      maximumClippingHeight,
-    );
-    const overflowAvailableWidth = min(
-      width - overflow[widthSide],
-      maximumClippingWidth,
-    );
-
+    const sideAxis = getSideAxis(placement);
     const shiftData = state.middlewareData.shift;
-    const noShift = !shiftData;
+    const endAlignment =
+      sideAxis === 'y' && (await platform.isRTL?.(elements.floating))
+        ? 'start'
+        : 'end';
 
-    let availableHeight = overflowAvailableHeight;
-    let availableWidth = overflowAvailableWidth;
+    const getAvailableLength = (axis: Axis) => {
+      const [length, minSide, maxSide] = axisProps[axis];
+      const minOverflow = overflow[minSide];
+      const maxOverflow = overflow[maxSide];
+      const clippingLength = floating[length] - minOverflow - maxOverflow;
 
-    if (shiftData?.enabled.x) {
-      availableWidth = maximumClippingWidth;
-    }
-    if (shiftData?.enabled.y) {
-      availableHeight = maximumClippingHeight;
-    }
-
-    if (noShift && !alignment) {
-      if (isYAxis) {
-        availableWidth = width - 2 * max(overflow.left, overflow.right);
-      } else {
-        availableHeight = height - 2 * max(overflow.top, overflow.bottom);
+      if (shiftData?.enabled[axis]) {
+        return clippingLength;
       }
-    }
 
-    await apply({...state, availableWidth, availableHeight});
+      if (axis !== sideAxis && !shiftData && !alignment) {
+        return floating[length] - 2 * max(minOverflow, maxOverflow);
+      }
 
-    const nextDimensions = await platform.getDimensions(elements.floating);
+      // The floating element is anchored on one side and grows toward the
+      // other.
+      const growsTowardMin =
+        axis === sideAxis
+          ? getSide(placement) === minSide
+          : alignment === endAlignment;
 
-    if (width !== nextDimensions.width || height !== nextDimensions.height) {
-      return {
-        reset: {
-          rects: true,
-        },
-      };
-    }
+      return min(
+        floating[length] - (growsTowardMin ? minOverflow : maxOverflow),
+        clippingLength,
+      );
+    };
 
-    return {};
+    // Read first, since a custom platform may return a live object that `apply`
+    // changes.
+    const {width, height} = floating;
+
+    await apply?.({
+      ...state,
+      availableWidth: getAvailableLength('x'),
+      availableHeight: getAvailableLength('y'),
+    });
+
+    const next = await platform.getDimensions(elements.floating);
+
+    return {
+      reset: (next.width !== width || next.height !== height) && {
+        rects: true,
+      },
+    };
   },
 });

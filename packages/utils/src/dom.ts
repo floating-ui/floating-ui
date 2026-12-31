@@ -1,17 +1,19 @@
 type OverflowAncestors = Array<Element | Window | VisualViewport>;
 
-function hasWindow() {
-  return typeof window !== 'undefined';
+// Checks both realms: an <iframe>'s nodes are instances of its own globals,
+// except for nodes moved into it from the parent document.
+function isInstance(value: any, name: 'Node' | 'Element' | 'HTMLElement') {
+  return (
+    typeof window !== 'undefined' &&
+    (value instanceof window[name] || value instanceof getWindow(value)[name])
+  );
 }
 
 export function getNodeName(node: Node | Window): string {
-  if (isNode(node)) {
-    return (node.nodeName || '').toLowerCase();
-  }
   // Mocked nodes in testing environments may not be instances of Node. By
   // returning `#document` an infinite loop won't occur.
   // https://github.com/floating-ui/floating-ui/issues/2317
-  return '#document';
+  return isNode(node) ? (node.nodeName || '').toLowerCase() : '#document';
 }
 
 export function getWindow(node: any): typeof window {
@@ -19,26 +21,26 @@ export function getWindow(node: any): typeof window {
 }
 
 export function getDocumentElement(node: Node | Window): HTMLElement {
+  // An element with `id="ownerDocument"` is exposed as a property of its window,
+  // so check which one it is first.
   return (
     (isNode(node) ? node.ownerDocument : node.document) || window.document
   )?.documentElement;
 }
 
 export function isNode(value: unknown): value is Node {
-  if (!hasWindow()) {
-    return false;
-  }
-
-  if (value instanceof Node || value instanceof getWindow(value).Node) {
+  if (isInstance(value, 'Node')) {
     return true;
   }
 
-  // Adopted nodes retain their original window's prototypes, but their
-  // ownerDocument points to the destination. Use a native method to distinguish
-  // them from node-like mocks without relying on either window's constructor.
-  if (value && typeof (value as Node).nodeType === 'number') {
+  // An adopted node can retain a prototype from a third window. Use a
+  // native Node method to distinguish it from a node-like mock.
+  if (
+    typeof window !== 'undefined' &&
+    typeof (value as Node | null)?.nodeType === 'number'
+  ) {
     try {
-      return Node.prototype.isSameNode.call(value, value as Node);
+      return window.Node.prototype.isSameNode.call(value, value as Node);
     } catch (_e) {
       // Not a native Node.
     }
@@ -48,61 +50,62 @@ export function isNode(value: unknown): value is Node {
 }
 
 export function isElement(value: unknown): value is Element {
-  if (!hasWindow()) {
-    return false;
-  }
-
   return (
-    value instanceof Element ||
-    value instanceof getWindow(value).Element ||
-    (isNode(value) && value.nodeType === 1)
+    isInstance(value, 'Element') || (isNode(value) && value.nodeType === 1)
   );
 }
 
 export function isHTMLElement(value: unknown): value is HTMLElement {
-  if (!hasWindow()) {
-    return false;
-  }
-
   return (
-    value instanceof HTMLElement ||
-    value instanceof getWindow(value).HTMLElement ||
+    isInstance(value, 'HTMLElement') ||
     (isElement(value) && value.namespaceURI === 'http://www.w3.org/1999/xhtml')
   );
 }
 
 export function isShadowRoot(value: unknown): value is ShadowRoot {
-  if (!hasWindow() || typeof ShadowRoot === 'undefined') {
+  return !!getShadowHost(value);
+}
+
+function getShadowHost(node: any): Element | undefined | false {
+  if (
+    node?.nodeType !== 11 ||
+    typeof window === 'undefined' ||
+    !window.ShadowRoot ||
+    !node.host
+  ) {
     return false;
   }
 
-  if (
-    value instanceof ShadowRoot ||
-    value instanceof getWindow(value).ShadowRoot
-  ) {
-    return true;
+  if (node instanceof window.ShadowRoot) {
+    return node.host;
   }
 
-  if (isNode(value) && value.nodeType === 11) {
-    try {
-      return !!Object.getOwnPropertyDescriptor(
-        ShadowRoot.prototype,
-        'host',
-      )?.get?.call(value);
-    } catch (_e) {
-      // A DocumentFragment is not a ShadowRoot, even if it has a host property.
-    }
+  // A DocumentFragment can have a custom host property. Check the native
+  // getter for shadow roots from other windows.
+  try {
+    return Object.getOwnPropertyDescriptor(
+      window.ShadowRoot.prototype,
+      'host',
+    )?.get?.call(node);
+  } catch (_e) {
+    return false;
   }
-
-  return false;
 }
 
 export function isOverflowElement(element: Element): boolean {
-  const {overflow, overflowX, overflowY, display} = getComputedStyle(element);
+  return isOverflowStyle(getComputedStyle(element));
+}
+
+/** `isOverflowElement`, for when the styles have already been computed. */
+export function isOverflowStyle({
+  overflow,
+  overflowX,
+  overflowY,
+  display,
+}: CSSStyleDeclaration): boolean {
   return (
     /auto|scroll|overlay|hidden|clip/.test(overflow + overflowY + overflowX) &&
-    display !== 'inline' &&
-    display !== 'contents'
+    !/^(inline|contents)$/.test(display)
   );
 }
 
@@ -110,29 +113,22 @@ export function isTableElement(element: Element): boolean {
   return /^(table|td|th)$/.test(getNodeName(element));
 }
 
-// Selectors the browser doesn't support throw, so they're removed after the
-// first failure rather than throwing on every call.
-const topLayerSelectors = [':popover-open', ':modal'];
+let supportsTopLayerSelector = true;
 
 export function isTopLayer(element: Element): boolean {
-  // A form control named `matches` shadows the method on its <form>. Bail
-  // before it throws, which would otherwise remove a supported selector.
-  if (typeof element.matches !== 'function') {
+  // `:is()` takes a forgiving selector list, so a selector the browser doesn't
+  // support is ignored rather than discarding the other one.
+  try {
+    return (
+      supportsTopLayerSelector && element.matches(':is(:popover-open,:modal)')
+    );
+  } catch (error: any) {
+    // Don't throw again for every ancestor where `:is()` itself is unsupported.
+    // The error is a different one when a form control named `matches` shadows
+    // the method on its <form>.
+    supportsTopLayerSelector = error.name !== 'SyntaxError';
     return false;
   }
-
-  for (let i = 0; i < topLayerSelectors.length; ) {
-    try {
-      if (element.matches(topLayerSelectors[i])) {
-        return true;
-      }
-      i++;
-    } catch (_e) {
-      topLayerSelectors.splice(i, 1);
-    }
-  }
-
-  return false;
 }
 
 const willChangeRe = /transform|translate|scale|rotate|perspective|filter/;
@@ -150,21 +146,24 @@ export function isContainingBlock(
   // https://developer.mozilla.org/en-US/docs/Web/CSS/Containing_block#identifying_the_containing_block
   // https://drafts.csswg.org/css-transforms-2/#individual-transforms
   return (
-    isNotNone(css.transform) ||
-    isNotNone(css.translate) ||
-    isNotNone(css.scale) ||
-    isNotNone(css.rotate) ||
-    isNotNone(css.perspective) ||
-    (!isWebKit() && (isNotNone(css.backdropFilter) || isNotNone(css.filter))) ||
-    willChangeRe.test(css.willChange || '') ||
-    containRe.test(css.contain || '')
+    [css.transform, css.translate, css.scale, css.rotate, css.perspective].some(
+      isNotNone,
+    ) ||
+    // Safari < 26 doesn't create a containing block for `filter`. `anchor-name`
+    // shipped in the same version as the fix.
+    ([css.backdropFilter, css.filter].some(isNotNone) &&
+      (!isWebKit() || CSS.supports('anchor-name', '--a'))) ||
+    willChangeRe.test(css.willChange) ||
+    containRe.test(css.contain)
   );
 }
 
 export function getContainingBlock(element: Element): HTMLElement | null {
-  let currentNode: Node | null = getParentNode(element);
+  let currentNode = getParentNode(element);
 
-  while (isHTMLElement(currentNode) && !isLastTraversableNode(currentNode)) {
+  // Stop at `<html>`, not `<body>`: a `<body>` with e.g. `transform` is the
+  // containing block of its fixed descendants.
+  while (isHTMLElement(currentNode) && getNodeName(currentNode) !== 'html') {
     if (isContainingBlock(currentNode)) {
       return currentNode;
     } else if (isTopLayer(currentNode)) {
@@ -200,35 +199,34 @@ export function getNodeScroll(element: Element | Window): {
   scrollLeft: number;
   scrollTop: number;
 } {
-  if (isElement(element)) {
-    return {
-      scrollLeft: element.scrollLeft,
-      scrollTop: element.scrollTop,
-    };
-  }
-
-  return {
-    scrollLeft: element.scrollX,
-    scrollTop: element.scrollY,
-  };
+  return isElement(element)
+    ? {scrollLeft: element.scrollLeft, scrollTop: element.scrollTop}
+    : {scrollLeft: element.scrollX, scrollTop: element.scrollY};
 }
 
 export function getParentNode(node: Node): Node {
-  if (getNodeName(node) === 'html') {
+  const name = getNodeName(node);
+  if (name === 'html') {
     return node;
   }
 
+  // Form controls shadow the properties of their <form> that match their names.
+  const get = (key: 'assignedSlot' | 'parentNode') =>
+    name === 'form' && isElement(node)
+      ? Reflect.get(Element.prototype, key, node)
+      : (node as any)[key];
+
   const result =
     // Step into the shadow DOM of the parent of a slotted node.
-    (node as any).assignedSlot ||
+    get('assignedSlot') ||
     // DOM Element detected.
-    node.parentNode ||
+    get('parentNode') ||
     // ShadowRoot detected.
-    (isShadowRoot(node) && node.host) ||
+    getShadowHost(node) ||
     // Fallback.
     getDocumentElement(node);
 
-  return isShadowRoot(result) ? result.host : result;
+  return getShadowHost(result) || result;
 }
 
 export function getNearestOverflowAncestor(node: Node): HTMLElement {
@@ -241,11 +239,9 @@ export function getNearestOverflowAncestor(node: Node): HTMLElement {
     );
   }
 
-  if (isHTMLElement(parentNode) && isOverflowElement(parentNode)) {
-    return parentNode;
-  }
-
-  return getNearestOverflowAncestor(parentNode);
+  return isHTMLElement(parentNode) && isOverflowElement(parentNode)
+    ? parentNode
+    : getNearestOverflowAncestor(parentNode);
 }
 
 export function getOverflowAncestors(
@@ -253,26 +249,30 @@ export function getOverflowAncestors(
   list: OverflowAncestors = [],
   traverseIframes = true,
 ): OverflowAncestors {
-  const scrollableAncestor = getNearestOverflowAncestor(node);
-  const isBody =
-    scrollableAncestor === node.ownerDocument?.body ||
-    scrollableAncestor === getDocumentElement(node);
-  const win = getWindow(scrollableAncestor);
-
-  if (isBody) {
-    const frameElement = getFrameElement(win);
-    return list.concat(
-      win,
-      win.visualViewport || [],
-      isOverflowElement(scrollableAncestor) ? scrollableAncestor : [],
-      frameElement && traverseIframes ? getOverflowAncestors(frameElement) : [],
-    );
-  } else {
-    return list.concat(
-      scrollableAncestor,
-      getOverflowAncestors(scrollableAncestor, [], traverseIframes),
-    );
+  // A form control named `ownerDocument` can shadow the document, which
+  // would lose the iframe window and its outer scroll listeners.
+  let doc = node.ownerDocument || (node as Document);
+  if (doc.nodeType !== 9) {
+    doc = node.parentNode?.ownerDocument || doc;
   }
+  const body = doc.body || doc.documentElement;
+  // A document has no `ownerDocument`, so its window comes from its body.
+  const win = getWindow(body);
+  const frameElement = traverseIframes && getFrameElement(win);
+  const result = [...list];
+  let current = getParentNode(node);
+  while (!isLastTraversableNode(current)) {
+    if (isHTMLElement(current) && isOverflowElement(current)) {
+      result.push(current);
+    }
+    current = getParentNode(current);
+  }
+  return result.concat(
+    win,
+    win.visualViewport || [],
+    body && isOverflowElement(body) ? body : [],
+    frameElement ? getOverflowAncestors(frameElement) : [],
+  );
 }
 
 export function getFrameElement(win: Window): Element | null {

@@ -332,7 +332,7 @@ test('leaves both-edges uncorrected (known: one gutter too wide per edge)', () =
 
 // A left-side scrollbar (e.g. Firefox `layout.scrollbar.side`) shifts the
 // <html> right by its width. It is already excluded from `visualViewport.width`
-// and compensated by `getHTMLOffset`, so the boundary width must NOT be
+// and compensated by `getOffsetSpace`, so the boundary width must NOT be
 // inflated — doing so pushes the right edge (and the floating element) past
 // the viewport.
 test('does not inflate the width for a left-side scrollbar', () => {

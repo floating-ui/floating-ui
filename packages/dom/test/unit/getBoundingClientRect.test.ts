@@ -5,6 +5,39 @@ import {computePosition} from '../../src';
 const inBrowser = typeof IntersectionObserver === 'function';
 
 test.runIf(inBrowser)(
+  'positions an iframe reference relative to a scaled offset parent',
+  async () => {
+    const container = document.createElement('div');
+    container.style.cssText =
+      'position: absolute; left: 40px; top: 30px; width: 300px; height: 200px; transform: scale(2); transform-origin: 0 0;';
+    const frame = document.createElement('iframe');
+    frame.style.cssText =
+      'position: absolute; left: 60px; top: 20px; border: 0;';
+    const floating = document.createElement('div');
+    floating.style.cssText = 'position: absolute; width: 80px; height: 20px;';
+    container.append(frame, floating);
+    document.body.append(container);
+
+    try {
+      const doc = frame.contentDocument!;
+      const reference = doc.createElement('div');
+      reference.style.cssText =
+        'position: absolute; left: 20px; top: 10px; width: 80px; height: 20px;';
+      doc.body.append(reference);
+
+      const {x, y} = await computePosition(reference, floating, {
+        placement: 'bottom',
+      });
+
+      // In the container's coordinates: frame origin + reference bottom left.
+      expect({x, y}).toEqual({x: 80, y: 50});
+    } finally {
+      container.remove();
+    }
+  },
+);
+
+test.runIf(inBrowser)(
   'does not scale by a `contextElement` named property when the offsetParent is the Window',
   async () => {
     // An element `id` is exposed as a named property on the Window.

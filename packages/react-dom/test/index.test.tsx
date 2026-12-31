@@ -1,4 +1,11 @@
-import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from '@testing-library/react';
 import * as React from 'react';
 import {vi} from 'vitest';
 
@@ -6,6 +13,7 @@ import {
   type Middleware,
   type Placement,
   arrow,
+  computePosition,
   flip,
   hide,
   limitShift,
@@ -265,6 +273,65 @@ describe('whileElementsMounted', () => {
     cleanup();
   });
 
+  test('only computes once when the arrow and popup mount together', async () => {
+    const apply = vi.fn();
+
+    function App({placement}: {placement: Placement}) {
+      const [arrowEl, setArrowEl] = React.useState<HTMLDivElement | null>(null);
+      const {refs} = useFloating({
+        placement,
+        middleware: [arrow({element: arrowEl}), size({apply})],
+      });
+      return (
+        <>
+          <button ref={refs.setReference} />
+          <div ref={refs.setFloating}>
+            <div ref={setArrowEl} />
+          </div>
+        </>
+      );
+    }
+
+    const {rerender} = render(<App placement="bottom" />);
+    await act(async () => {});
+    expect(apply).toHaveBeenCalledTimes(1);
+
+    rerender(<App placement="top" />);
+    await act(async () => {});
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(apply.mock.lastCall?.[0].placement).toBe('top');
+  });
+
+  test('computes once per setup with external elements in StrictMode', async () => {
+    const elements = {
+      reference: document.createElement('button'),
+      floating: document.createElement('div'),
+    };
+    const apply = vi.fn();
+    const setup = vi.fn((_reference, _floating, update: () => void) => {
+      update();
+      return () => {};
+    });
+
+    function App() {
+      useFloating({
+        elements,
+        middleware: [size({apply})],
+        whileElementsMounted: setup,
+      });
+      return null;
+    }
+
+    render(
+      <React.StrictMode>
+        <App />
+      </React.StrictMode>,
+    );
+    await act(async () => {});
+    expect(setup).toHaveBeenCalled();
+    expect(apply).toHaveBeenCalledTimes(setup.mock.calls.length);
+  });
+
   test('is not called again when the placement or middleware change', async () => {
     const spy = vi.fn((_reference, _floating, update: () => void) => {
       update();
@@ -422,6 +489,44 @@ test('a child calling `update` in a layout effect uses the latest config', async
   await act(async () => {});
 
   expect(screen.getByTestId('floating')).toHaveAttribute('data-y', '20');
+
+  cleanup();
+});
+
+test('a late update cannot overwrite a newer position', async () => {
+  const finish: Array<(x: number) => void> = [];
+  const middleware: Middleware = {
+    name: 'delayed',
+    fn: () =>
+      new Promise<{x: number}>((resolve) => {
+        finish.push((x) => resolve({x}));
+      }),
+  };
+  const elements = {
+    reference: document.createElement('button'),
+    floating: document.createElement('div'),
+  };
+  const {result} = renderHook(() =>
+    useFloating({elements, middleware: [middleware]}),
+  );
+
+  await act(async () => {});
+  await act(async () => {
+    result.current.update();
+    result.current.update();
+  });
+
+  // A pending third update should not prevent the second from making progress.
+  await act(async () => finish[1](20));
+  expect(result.current.x).toBe(20);
+  await act(async () => finish[0](10));
+  expect(result.current.x).toBe(20);
+
+  // An unchanged result still supersedes older requests.
+  await act(async () => result.current.update());
+  await act(async () => finish[3](20));
+  await act(async () => finish[2](30));
+  expect(result.current.x).toBe(20);
 
   cleanup();
 });
@@ -765,4 +870,192 @@ test('floatingStyles default', async () => {
   expect(getByTestId('floating').style.top).toBe('0px');
   expect(getByTestId('floating').style.left).toBe('0px');
   expect(getByTestId('floating').style.transform).toBe('translate(25px, 50px)');
+});
+
+test('compares React-rendered elements in middleware options by identity', async () => {
+  // Separate roots with the same content: React stores cyclic fibers on the
+  // elements, and nothing else tells them apart.
+  const [a, b] = [0, 1].map(() => render(<div />).container.firstElementChild!);
+  const boundaries: Array<Element> = [];
+
+  function App({boundary}: {boundary: Element}) {
+    const {refs} = useFloating({
+      middleware: [
+        {
+          name: 'boundary',
+          options: {boundary},
+          fn() {
+            boundaries.push(boundary);
+            return {};
+          },
+        },
+      ],
+    });
+
+    return (
+      <>
+        <div ref={refs.setReference} />
+        <div ref={refs.setFloating} />
+      </>
+    );
+  }
+
+  const {rerender} = render(<App boundary={a} />);
+  await act(async () => {});
+  expect(boundaries.at(-1)).toBe(a);
+
+  rerender(<App boundary={b} />);
+  await act(async () => {});
+  expect(boundaries.at(-1)).toBe(b);
+});
+
+test('compares plain objects with a `nodeType` in middleware options by value', async () => {
+  const fn = vi.fn(() => ({data: {nodeType: 'paragraph'}}));
+
+  function App() {
+    const {refs} = useFloating({
+      middleware: [{name: 'meta', options: {nodeType: 'paragraph'}, fn}],
+    });
+
+    return (
+      <>
+        <div ref={refs.setReference} />
+        <div ref={refs.setFloating} />
+      </>
+    );
+  }
+
+  render(<App />);
+  for (let i = 0; i < 5; i++) {
+    await act(async () => {});
+  }
+  expect(fn).toHaveBeenCalledTimes(1);
+});
+
+test('`floatingStyles` is stable when only the middleware data changes', async () => {
+  let count = 0;
+  const styles = new Set<unknown>();
+  let update: () => void;
+
+  function App() {
+    const {refs, floatingStyles, middlewareData, ...rest} = useFloating({
+      middleware: [{name: 'count', fn: () => ({data: {count: count++}})}],
+    });
+    update = rest.update;
+    if (middlewareData.count) styles.add(floatingStyles);
+
+    return (
+      <>
+        <div ref={refs.setReference} />
+        <div ref={refs.setFloating} />
+      </>
+    );
+  }
+
+  render(<App />);
+  await act(async () => {});
+  await act(async () => update());
+  await act(async () => update());
+  expect(count).toBe(3);
+  expect(styles.size).toBe(1);
+});
+
+test('updates when a middleware dependency changes between an empty array and object', async () => {
+  let y: number;
+
+  function App({filter}: {filter: unknown}) {
+    const {refs, ...rest} = useFloating({
+      middleware: [offset(() => (Array.isArray(filter) ? 10 : 20), [filter])],
+    });
+    y = rest.y;
+
+    return (
+      <>
+        <div ref={refs.setReference} />
+        <div ref={refs.setFloating} />
+      </>
+    );
+  }
+
+  const {rerender} = render(<App filter={[]} />);
+  await act(async () => {});
+  expect(y!).toBe(10);
+
+  rerender(<App filter={{}} />);
+  await act(async () => {});
+  expect(y!).toBe(20);
+
+  rerender(<App filter={[]} />);
+  await act(async () => {});
+  expect(y!).toBe(10);
+});
+
+test('accepts a custom arrow element with a current getter', async () => {
+  class CustomArrow extends HTMLElement {
+    get current() {
+      return false;
+    }
+  }
+  customElements.define('test-popup-arrow', CustomArrow);
+  const element = document.createElement('test-popup-arrow');
+  const result = await computePosition(
+    document.createElement('button'),
+    document.createElement('div'),
+    {middleware: [arrow({element})]},
+  );
+  expect(result.middlewareData.arrow?.x).toEqual(expect.any(Number));
+});
+
+test('`update` uses the middleware functions of the latest render', async () => {
+  const elements = {
+    reference: document.createElement('button'),
+    floating: document.createElement('div'),
+  };
+  const {result, rerender} = renderHook(
+    (value: number) =>
+      useFloating({elements, middleware: [offset(() => value)]}),
+    {initialProps: 10},
+  );
+  await act(async () => {});
+  expect(result.current.y).toBe(10);
+
+  // Without a dependency, a changed closure isn't detected.
+  rerender(20);
+  await act(async () => {});
+  expect(result.current.y).toBe(10);
+
+  await act(async () => result.current.update());
+  expect(result.current.y).toBe(20);
+});
+
+test('`isPositioned` is never true in a render while closed', async () => {
+  const elements = {
+    reference: document.createElement('button'),
+    floating: document.createElement('div'),
+  };
+  // An effect resets a wrong value, so only the renders in between show it.
+  const renders: boolean[] = [];
+  const {result, rerender} = renderHook(
+    (props: {open: boolean; value: number}) => {
+      const data = useFloating({
+        elements,
+        open: props.open,
+        middleware: [offset(props.value)],
+      });
+      renders.push(data.isPositioned);
+      return data;
+    },
+    {initialProps: {open: false, value: 10}},
+  );
+  await act(async () => {});
+  expect(result.current.y).toBe(10);
+
+  rerender({open: false, value: 20});
+  await act(async () => {});
+  expect(result.current.y).toBe(20);
+  expect(renders).not.toContain(true);
+
+  rerender({open: true, value: 30});
+  await act(async () => {});
+  expect(result.current).toMatchObject({y: 30, isPositioned: true});
 });

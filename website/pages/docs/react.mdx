@@ -4,25 +4,26 @@ import {ReactSelect} from '../../lib/components/PackageSelect';
 
 # React
 
-A React toolkit to position floating elements and optionally
-create interactions for them.
-
-```bash
-npm install @floating-ui/react
-```
-
-If you only need positioning without interactions, use the
-following for a smaller bundle size:
+A React toolkit to position floating elements.
 
 ```bash
 npm install @floating-ui/react-dom
 ```
+
+`@floating-ui/react-dom{:.string}` is actively maintained.
+`@floating-ui/react{:.string}` (which adds interactions) is not.
 
 Choose the package you installed for better docs:
 
 <ReactSelect />
 
 </PageCard>
+
+<ShowFor packages={['react']}>
+
+<ReactUnmaintainedNotice />
+
+</ShowFor>
 
 The goal of this package is to provide primitives — features
 common to all types of floating elements — to create components

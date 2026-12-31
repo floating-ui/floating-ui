@@ -1,10 +1,35 @@
 import type {Platform, VirtualElement} from '@floating-ui/core';
-import {Dimensions, Platform as RNPlatform, StatusBar} from 'react-native';
+import {
+  Dimensions,
+  NativeModules,
+  Platform as RNPlatform,
+  StatusBar,
+} from 'react-native';
 import type {View} from 'react-native';
 
 const ORIGIN = {x: 0, y: 0};
 
 const isAndroid = RNPlatform.OS === 'android';
+// Since React Native 0.86, `measureInWindow` on Android already includes
+// the status bar when edge-to-edge is enabled (facebook/react-native#56056),
+// so adding `StatusBar.currentHeight` on top counts it twice. Upstream only
+// stops subtracting the status bar when the edge-to-edge flag is on, so the
+// adjustment is still needed on 0.86+ without edge-to-edge (e.g. a
+// translucent status bar), on older versions (see #2904 and #3107), and
+// when the version or flag is unavailable, where keeping the old behaviour
+// is the safe default. `isEdgeToEdge` is the same flag the native code
+// branches on, exposed via DeviceInfo constants since RN 0.81.
+const reactNativeVersion = RNPlatform.constants?.reactNativeVersion;
+const isEdgeToEdge =
+  (
+    NativeModules.DeviceInfo?.getConstants?.() as
+      | {isEdgeToEdge?: boolean}
+      | undefined
+  )?.isEdgeToEdge === true;
+const measureInWindowIncludesStatusBar =
+  isEdgeToEdge &&
+  reactNativeVersion != null &&
+  (reactNativeVersion.major > 0 || reactNativeVersion.minor >= 86);
 
 function isView(reference: View | VirtualElement): reference is View {
   return 'measure' in reference;
@@ -40,7 +65,10 @@ export const createPlatform = ({
               reference[method](
                 (x: number, y: number, width: number, height: number) => {
                   y =
-                    isAndroid && !sameScrollView && StatusBar.currentHeight
+                    isAndroid &&
+                    !sameScrollView &&
+                    !measureInWindowIncludesStatusBar &&
+                    StatusBar.currentHeight
                       ? y + StatusBar.currentHeight
                       : y;
                   const referenceRect = {
@@ -69,7 +97,10 @@ export const createPlatform = ({
       };
 
       if (offsetParent) {
-        offsetParent.measure(onMeasure);
+        // Match the reference's coordinate space before subtracting the parent.
+        offsetParent.measure((x, y, _width, _height, pageX, pageY) =>
+          sameScrollView ? onMeasure(x, y) : onMeasure(pageX, pageY),
+        );
       } else {
         onMeasure();
       }
@@ -81,17 +112,27 @@ export const createPlatform = ({
     return Promise.resolve({
       width,
       height,
-      ...(sameScrollView ? scrollOffsets : ORIGIN),
+      ...ORIGIN,
     });
   },
-  convertOffsetParentRelativeRectToViewportRelativeRect({rect}) {
+  convertOffsetParentRelativeRectToViewportRelativeRect({rect, elements}) {
     return new Promise((resolve) => {
       const onMeasure = (offsetX = 0, offsetY = 0) => {
         resolve({...rect, x: rect.x + offsetX, y: rect.y + offsetY});
       };
 
       if (offsetParent) {
-        offsetParent.measure(onMeasure);
+        offsetParent.measure((_x, _y, _width, _height, pageX, pageY) =>
+          onMeasure(pageX, pageY),
+        );
+      } else if (sameScrollView && elements && isView(elements.reference)) {
+        elements.reference.measure((x, y, _width, _height, pageX, pageY) =>
+          onMeasure(pageX - x, pageY - y),
+        );
+      } else if (sameScrollView) {
+        // A virtual reference can't be measured, so its rect is assumed to be in
+        // the scroll content's coordinates.
+        onMeasure(-scrollOffsets.x, -scrollOffsets.y);
       } else {
         onMeasure();
       }

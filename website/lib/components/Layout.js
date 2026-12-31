@@ -75,6 +75,7 @@ import {
 import Navigation from './Navigation';
 import Notice from './Notice';
 import {PackageLimited} from './PackageLimited';
+import ReactUnmaintainedNotice from './ReactUnmaintainedNotice.mdx';
 import {PackageSelect} from './PackageSelect';
 import {PageCard} from './PageCard';
 import {SkipNavContent, SkipNavLink} from './ReachSkipNav';
@@ -347,6 +348,7 @@ const components = {
   MiddlewareBadge,
   MiddlewareContainer,
   PackageLimited,
+  ReactUnmaintainedNotice,
   ShowFor,
   h1: (props) => (
     <h1 {...props}>

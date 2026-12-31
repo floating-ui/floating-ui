@@ -1,6 +1,6 @@
 {
   "name": "@floating-ui/react-dom",
-  "version": "2.1.9",
+  "version": "2.1.10",
   "description": "Floating UI for React DOM",
   "publishConfig": {
     "access": "public"
@@ -57,8 +57,14 @@
     "react-dom"
   ],
   "peerDependencies": {
+    "@types/react": ">=16.8.0",
     "react": ">=16.8.0",
     "react-dom": ">=16.8.0"
+  },
+  "peerDependenciesMeta": {
+    "@types/react": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@floating-ui/dom": "workspace:^"
@@ -71,7 +77,6 @@
     "@vitejs/plugin-react": "^4.3.4",
     "config": "workspace:*",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "use-isomorphic-layout-effect": "^1.2.1"
+    "react-dom": "^18.2.0"
   }
 }

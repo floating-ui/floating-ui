@@ -3,7 +3,6 @@ import {
   evaluate,
   getAlignment,
   getAlignmentSides,
-  getOppositeAlignmentPlacement,
   getSide,
   placements as ALL_PLACEMENTS,
 } from '@floating-ui/utils';
@@ -16,20 +15,19 @@ export function getPlacementList(
   autoAlignment: boolean,
   allowedPlacements: Array<Placement>,
 ) {
-  return alignment
-    ? [
-        ...allowedPlacements.filter(
-          (placement) => getAlignment(placement) === alignment,
-        ),
-        ...(autoAlignment
-          ? allowedPlacements.filter(
-              (placement) =>
-                getAlignment(placement) ===
-                getOppositeAlignmentPlacement(alignment),
-            )
-          : []),
-      ]
-    : allowedPlacements.filter((placement) => getSide(placement) === placement);
+  const preferred: Placement[] = [];
+  const opposite: Placement[] = [];
+
+  allowedPlacements.forEach((placement) => {
+    const current = getAlignment(placement);
+    if (current === (alignment || undefined)) {
+      preferred.push(placement);
+    } else if (current && alignment && autoAlignment) {
+      opposite.push(placement);
+    }
+  });
+
+  return preferred.concat(opposite);
 }
 
 export interface AutoPlacementOptions extends DetectOverflowOptions {
@@ -107,34 +105,32 @@ export const autoPlacement = (
     );
 
     const alignmentSides = getAlignmentSides(
-      currentPlacement,
+      placement,
       rects,
       await platform.isRTL?.(elements.floating),
     );
 
-    const currentOverflows = [
-      overflow[getSide(currentPlacement)],
-      overflow[alignmentSides[0]],
-      overflow[alignmentSides[1]],
-    ];
-
     const allOverflows = [
       ...(middlewareData.autoPlacement?.overflows || []),
-      {placement: currentPlacement, overflows: currentOverflows},
+      {
+        placement,
+        overflows: [getSide(placement), ...alignmentSides].map(
+          (side) => overflow[side],
+        ),
+      },
     ];
 
-    const nextPlacement = placements[currentIndex + 1];
-    let resetPlacement = nextPlacement;
+    let resetPlacement = placements[currentIndex + 1];
+    const isLastPlacement = !resetPlacement;
 
-    if (!nextPlacement) {
+    if (isLastPlacement) {
       // Check along the mainAxis and main crossAxis side, or only the mainAxis.
       const getSpace = ({
         placement,
         overflows,
       }: (typeof allOverflows)[number]) =>
-        getAlignment(placement) && crossAxis
-          ? overflows[0] + overflows[1]
-          : overflows[0];
+        overflows[0] +
+        (getAlignment(placement) && crossAxis ? overflows[1] : 0);
 
       const placementsSortedByMostSpace = [...allOverflows].sort(
         (a, b) => getSpace(a) - getSpace(b),
@@ -151,7 +147,7 @@ export const autoPlacement = (
       ).placement;
     }
 
-    if (nextPlacement || resetPlacement !== placement) {
+    if (!isLastPlacement || resetPlacement !== placement) {
       return {
         data: {
           index: currentIndex + 1,

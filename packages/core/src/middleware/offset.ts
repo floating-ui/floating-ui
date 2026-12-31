@@ -1,13 +1,7 @@
-import {
-  type Coords,
-  evaluate,
-  getAlignment,
-  getSide,
-  getSideAxis,
-} from '@floating-ui/utils';
+import {evaluate, getAlignment, getSide, getSideAxis} from '@floating-ui/utils';
 
-import {originSides} from '../constants';
-import type {Derivable, Middleware, MiddlewareState} from '../types';
+import {axisProps} from '../constants';
+import type {Derivable, Middleware} from '../types';
 
 type OffsetValue =
   | number
@@ -42,41 +36,6 @@ type OffsetValue =
 // Derivable.
 export type OffsetOptions = OffsetValue | Derivable<OffsetValue>;
 
-async function convertValueToCoords(
-  state: MiddlewareState,
-  options: OffsetOptions,
-): Promise<Coords> {
-  const {placement, platform, elements} = state;
-  const rtl = await platform.isRTL?.(elements.floating);
-
-  const side = getSide(placement);
-  const alignment = getAlignment(placement);
-  const isVertical = getSideAxis(placement) === 'y';
-  const mainAxisMulti = originSides.has(side) ? -1 : 1;
-  const crossAxisMulti = rtl && isVertical ? -1 : 1;
-  const rawValue = evaluate(options, state);
-
-  let mainAxis: number;
-  let crossAxis = 0;
-  let alignmentAxis: number | null | undefined;
-
-  if (typeof rawValue === 'number') {
-    mainAxis = rawValue;
-  } else {
-    mainAxis = rawValue.mainAxis || 0;
-    crossAxis = rawValue.crossAxis || 0;
-    alignmentAxis = rawValue.alignmentAxis;
-  }
-
-  if (alignment && typeof alignmentAxis === 'number') {
-    crossAxis = alignment === 'end' ? alignmentAxis * -1 : alignmentAxis;
-  }
-
-  return isVertical
-    ? {x: crossAxis * crossAxisMulti, y: mainAxis * mainAxisMulti}
-    : {x: mainAxis * mainAxisMulti, y: crossAxis * crossAxisMulti};
-}
-
 /**
  * Modifies the placement by translating the floating element along the
  * specified axes.
@@ -88,8 +47,13 @@ export const offset = (options: OffsetOptions = 0): Middleware => ({
   name: 'offset',
   options,
   async fn(state) {
-    const {x, y, placement, middlewareData} = state;
-    const diffCoords = await convertValueToCoords(state, options);
+    const {x, y, placement, middlewareData, platform, elements} = state;
+    const rtl = await platform.isRTL?.(elements.floating);
+    const rawValue = evaluate(options, state);
+    const {mainAxis, crossAxis, alignmentAxis} =
+      typeof rawValue === 'number'
+        ? ({mainAxis: rawValue} as Exclude<OffsetValue, number>)
+        : rawValue;
 
     // If the placement is the same and the arrow caused an alignment offset
     // then we don't need to change the positioning coordinates.
@@ -100,13 +64,25 @@ export const offset = (options: OffsetOptions = 0): Middleware => ({
       return {};
     }
 
+    const alignment = getAlignment(placement);
+    const sideAxis = getSideAxis(placement);
+    const isVertical = sideAxis === 'y';
+
+    const mainAxisOffset =
+      (mainAxis || 0) *
+      (getSide(placement) === axisProps[sideAxis][1] ? -1 : 1);
+    const crossAxisOffset =
+      (alignment && typeof alignmentAxis === 'number'
+        ? alignmentAxis * (alignment === 'end' ? -1 : 1)
+        : crossAxis || 0) * (rtl && isVertical ? -1 : 1);
+
+    const diffX = isVertical ? crossAxisOffset : mainAxisOffset;
+    const diffY = isVertical ? mainAxisOffset : crossAxisOffset;
+
     return {
-      x: x + diffCoords.x,
-      y: y + diffCoords.y,
-      data: {
-        ...diffCoords,
-        placement,
-      },
+      x: x + diffX,
+      y: y + diffY,
+      data: {x: diffX, y: diffY, placement},
     };
   },
 });

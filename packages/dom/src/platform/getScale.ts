@@ -15,12 +15,14 @@ export function getScale(element: Element | VirtualElement): Coords {
 
   const rect = domElement.getBoundingClientRect();
   const {width, height, $} = getCssDimensions(domElement);
-  const x = ($ ? round(rect.width) : rect.width) / width;
-  const y = ($ ? round(rect.height) : rect.height) / height;
+  const getAxisScale = (visualSize: number, size: number) => {
+    const scale = ($ ? round(visualSize) : visualSize) / size;
+    // 0, NaN, or Infinity should always fallback to 1.
+    return (scale < Infinity && scale) || 1;
+  };
 
-  // 0, NaN, or Infinity should always fallback to 1.
   return {
-    x: x && Number.isFinite(x) ? x : 1,
-    y: y && Number.isFinite(y) ? y : 1,
+    x: getAxisScale(rect.width, width),
+    y: getAxisScale(rect.height, height),
   };
 }

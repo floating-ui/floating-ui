@@ -4,24 +4,17 @@ import {getOffsetParent} from './getOffsetParent';
 
 export const getElementRects: Platform['getElementRects'] = async function (
   this: Platform,
-  data,
+  {reference, floating, strategy},
 ) {
-  const getOffsetParentFn = this.getOffsetParent || getOffsetParent;
-  const getDimensionsFn = this.getDimensions;
-  const floatingDimensions = await getDimensionsFn(data.floating);
+  const {width, height} = await this.getDimensions(floating);
 
   return {
     reference: getRectRelativeToOffsetParent(
-      data.reference,
-      await getOffsetParentFn(data.floating),
-      data.strategy,
-      data.floating as Element,
+      reference,
+      await (this.getOffsetParent || getOffsetParent)(floating),
+      strategy,
+      floating,
     ),
-    floating: {
-      x: 0,
-      y: 0,
-      width: floatingDimensions.width,
-      height: floatingDimensions.height,
-    },
+    floating: {x: 0, y: 0, width, height},
   };
 };
