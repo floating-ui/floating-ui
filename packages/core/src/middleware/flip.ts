@@ -107,7 +107,8 @@ export const flip = (
     const overflows = [
       ...(checkMainAxis ? [getSide(placement)] : []),
       ...(checkCrossAxis ? getAlignmentSides(placement, rects, rtl) : []),
-    ].map((side) => overflow[side]);
+      // Scaled layouts add floating-point noise to elements that fit exactly.
+    ].map((side) => (Math.abs(overflow[side]) < 1e-4 ? 0 : overflow[side]));
 
     // One or more sides is overflowing.
     if (!overflows.every((overflow) => overflow <= 0)) {
