@@ -10,3 +10,23 @@ test('polyfill', () => {
     }),
   ).toBe(parent);
 });
+
+const inBrowser = typeof IntersectionObserver === 'function';
+
+test.runIf(inBrowser)(
+  'finds the containing block outside a form with a control named parentNode',
+  async () => {
+    const container = document.createElement('div');
+    container.style.transform = 'translateX(1px)';
+    container.innerHTML =
+      '<form><input name="parentNode"><div style="position:fixed"></div></form>';
+    document.body.append(container);
+
+    try {
+      const floating = container.querySelector('div')!;
+      expect(await platform.getOffsetParent(floating)).toBe(container);
+    } finally {
+      container.remove();
+    }
+  },
+);

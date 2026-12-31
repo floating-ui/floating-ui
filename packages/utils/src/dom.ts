@@ -183,15 +183,22 @@ export function getNodeScroll(element: Element | Window): {
 }
 
 export function getParentNode(node: Node): Node {
-  if (getNodeName(node) === 'html') {
+  const name = getNodeName(node);
+  if (name === 'html') {
     return node;
   }
 
+  // Form controls shadow the properties of their <form> that match their names.
+  const get = (key: 'assignedSlot' | 'parentNode') =>
+    name === 'form' && isElement(node)
+      ? Reflect.get(Element.prototype, key, node)
+      : (node as any)[key];
+
   const result =
     // Step into the shadow DOM of the parent of a slotted node.
-    (node as any).assignedSlot ||
+    get('assignedSlot') ||
     // DOM Element detected.
-    node.parentNode ||
+    get('parentNode') ||
     // ShadowRoot detected.
     (isShadowRoot(node) && node.host) ||
     // Fallback.
