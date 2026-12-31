@@ -1,9 +1,10 @@
 import path from 'path';
+import {fileURLToPath} from 'url';
 import {type ViteUserConfig, defineConfig} from 'vitest/config';
 
 // root path of the monorepo
 const basePath = path.resolve(
-  path.dirname(new URL(import.meta.url).pathname),
+  path.dirname(fileURLToPath(import.meta.url)),
   '../../../',
 );
 
