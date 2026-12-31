@@ -84,13 +84,24 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
     };
   });
 
+  let disposed = false;
+  let attachment = 0;
+  let generation = 0;
+  let requestId = 0;
+  let lastAppliedId = 0;
   let whileElementsMountedCleanup: (() => void) | undefined;
 
   function update() {
-    if (referenceElement.value == null || floatingElement.value == null) {
+    if (
+      disposed ||
+      referenceElement.value == null ||
+      floatingElement.value == null
+    ) {
       return;
     }
 
+    const currentGeneration = generation;
+    const id = ++requestId;
     const open = openOption.value;
 
     computePosition(referenceElement.value, floatingElement.value, {
@@ -98,11 +109,26 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
       placement: placementOption.value,
       strategy: strategyOption.value,
     }).then((position) => {
+      // Starting another update must not starve valid completions. Only a
+      // changed configuration or lifecycle, or a newer applied result, makes
+      // this one obsolete.
+      if (currentGeneration !== generation || id <= lastAppliedId) {
+        return;
+      }
+      lastAppliedId = id;
+
       x.value = position.x;
       y.value = position.y;
       strategy.value = position.strategy;
       placement.value = position.placement;
       middlewareData.value = position.middlewareData;
+
+      // A synchronous watcher of the values above may have closed the
+      // floating element or changed its configuration.
+      if (currentGeneration !== generation) {
+        return;
+      }
+
       /**
        * The floating element's position may be recomputed while it's closed
        * but still mounted (such as when transitioning out). To ensure
@@ -114,14 +140,20 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
   }
 
   function cleanup() {
-    if (typeof whileElementsMountedCleanup === 'function') {
-      whileElementsMountedCleanup();
-      whileElementsMountedCleanup = undefined;
-    }
+    // Invalidate before calling user cleanup, which may reenter the adapter.
+    generation++;
+    const cleanup = whileElementsMountedCleanup;
+    whileElementsMountedCleanup = undefined;
+    cleanup?.();
   }
 
   function attach() {
+    const currentAttachment = ++attachment;
     cleanup();
+
+    if (disposed || currentAttachment !== attachment) {
+      return;
+    }
 
     if (whileElementsMountedOption === undefined) {
       update();
@@ -129,11 +161,18 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
     }
 
     if (referenceElement.value != null && floatingElement.value != null) {
-      whileElementsMountedCleanup = whileElementsMountedOption(
+      const cleanup = whileElementsMountedOption(
         referenceElement.value,
         floatingElement.value,
         update,
       );
+      // The callback may dispose the owner or synchronously attach another pair
+      // before returning its cleanup.
+      if (disposed || currentAttachment !== attachment) {
+        cleanup();
+      } else {
+        whileElementsMountedCleanup = cleanup;
+      }
       return;
     }
   }
@@ -144,19 +183,31 @@ export function useFloating<T extends ReferenceElement = ReferenceElement>(
     }
   }
 
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      disposed = true;
+      cleanup();
+    });
+  }
+
+  watch(openOption, reset, {flush: 'sync'});
   watch(
     [middlewareOption, placementOption, strategyOption, openOption],
-    update,
+    () => {
+      generation++;
+      update();
+    },
     {
       flush: 'sync',
     },
   );
-  watch([referenceElement, floatingElement], attach, {flush: 'sync'});
-  watch(openOption, reset, {flush: 'sync'});
-
-  if (getCurrentScope()) {
-    onScopeDispose(cleanup);
-  }
+  // Preserve deferred attachment: prefilled refs require an explicit update.
+  // Read the pair as one value: a multi-source watch compares against the
+  // previous pair until its callback returns. A mount callback clearing the
+  // last-mounted element can otherwise match that pair and skip cleanup.
+  watch(() => [referenceElement.value, floatingElement.value], attach, {
+    flush: 'sync',
+  });
 
   return {
     x: shallowReadonly(x),
