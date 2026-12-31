@@ -1,5 +1,13 @@
 # @floating-ui/react-native
 
+## 0.10.11
+
+### Patch Changes
+
+- fix: detect overflow against the viewport when the floating element's parent isn't at the viewport origin or is inside a `ScrollView`, and position correctly inside a nested `offsetParent` with `sameScrollView: false`
+- Fix `sameScrollView: false` double-counting the status bar on Android with React Native 0.86+ and edge-to-edge enabled, where `measureInWindow` already includes it.
+- Update dependencies: `@floating-ui/core@1.8.2`
+
 ## 0.10.10
 
 ### Patch Changes

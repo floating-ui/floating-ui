@@ -1,5 +1,15 @@
 # @floating-ui/core
 
+## 1.8.2
+
+### Patch Changes
+
+- perf: shrink the middleware and `detectOverflow` by sharing one code path for both axes
+- perf: reduce the size of the published output without changing browser support
+- fix(flip): don't flip an element that fits exactly when a scaled layout adds floating-point noise to its overflow
+- fix(inline): preserve `contextElement` when resetting reference rects
+- Update dependencies: `@floating-ui/utils@0.2.14`
+
 ## 1.8.1
 
 ### Patch Changes

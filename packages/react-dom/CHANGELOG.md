@@ -1,5 +1,17 @@
 # @floating-ui/react-dom
 
+## 2.1.11
+
+### Patch Changes
+
+- perf: reduce the size of the published output without changing browser support
+- Prevent a late `useFloating` update from overwriting a newer position when async middleware finishes out of order.
+- perf(useFloating): reduce size, and avoid an extra render when the middleware changes. Function options without dependencies, such as `offset(() => value)`, now use the function from the latest render on the next update
+- fix: declare `@types/react` as an optional peer dependency so the type declarations resolve `react` under strict package manager layouts
+- fix(useFloating): update the position when the arrow element is removed
+- fix(useFloating): compare DOM elements in middleware options by identity. Changing between two similar elements, such as for `boundary`, no longer throws a "Maximum call stack size exceeded" error or keeps the previous element. Reuse the same element across renders: creating a new one on every render now counts as a change
+- Update dependencies: `@floating-ui/dom@1.8.2`
+
 ## 2.1.10
 
 ### Patch Changes

@@ -1,5 +1,16 @@
 # @floating-ui/utils
 
+## 0.2.14
+
+### Patch Changes
+
+- perf: shrink the middleware and `detectOverflow` by sharing one code path for both axes
+- perf: reduce the size of the published output without changing browser support
+- fix(getContainingBlock): treat a `<body>` with `transform`, `filter` or other containing-block properties as the containing block of `position: fixed` elements
+- fix(getParentNode): find the ancestors of a `<form>` that contains a control named `parentNode` or `assignedSlot`
+- fix(getOverflowAncestors): support very deep trees, and only include the `<body>` of a document if it scrolls
+- fix(isContainingBlock): treat elements with `filter` or `backdrop-filter` as containing blocks in Safari 26+
+
 ## 0.2.13
 
 ### Patch Changes
