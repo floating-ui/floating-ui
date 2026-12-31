@@ -79,7 +79,7 @@ function getPhysicalSide(side: Side, isRtl: boolean): PhysicalSide {
 function getAncestors(element: Element, position: string) {
   const clippers: Element[] = [];
   // Knows the containing blocks that styles don't tell, but can also be a
-  // static <body> or table part.
+  // static <body>, table part or element with a different zoom.
   const offsetParent =
     position === 'absolute' && isHTMLElement(element) && element.offsetParent;
   let container: Element | undefined;
@@ -94,7 +94,9 @@ function getAncestors(element: Element, position: string) {
     const style = getComputedStyle(node);
     if (
       isContainingBlock(style) ||
-      (node === offsetParent && !/^(body|t.*)$/.test(getNodeName(node))) ||
+      (node === offsetParent &&
+        !/^(body|t.*)$/.test(getNodeName(node)) &&
+        getCurrentCSSZoom(node) === getCurrentCSSZoom(element)) ||
       (position !== 'fixed' &&
         (position !== 'absolute' || style.position !== 'static'))
     ) {
@@ -217,8 +219,11 @@ export function computePosition(
   let clientRect!: ClientRectObject;
   let dimensions!: Dimensions;
   // The anchor's rect in client coordinates, and in that space.
-  let rect!: Omit<ClientRectObject, 'right' | 'bottom'>;
+  let rect!: Pick<ClientRectObject, 'left' | 'top' | 'width' | 'height'>;
   let anchor!: Rect;
+  // The anchor and the iframes it's in, each with the anchor's rect in the
+  // client coordinates of its document.
+  let visibility!: Array<[Element, typeof rect]>;
 
   let side = initialSide;
   let align = initialAlign;
@@ -237,6 +242,7 @@ export function computePosition(
   let centerOffset = 0;
 
   function measure() {
+    const zoom = getCurrentCSSZoom(floating);
     if (container) {
       const containerRect = container.getBoundingClientRect();
       // The viewport, not the <body>, scrolls unless the <html> has its own
@@ -250,11 +256,14 @@ export function computePosition(
       originY =
         containerRect.top +
         (container.clientTop - (scrolls ? container.scrollTop : 0)) * scale.y;
+      // The floating element's coordinates are in its own zoom.
+      const relativeZoom = zoom / getCurrentCSSZoom(container);
+      scale = {x: scale.x * relativeZoom, y: scale.y * relativeZoom};
     } else {
       const htmlRect = html.getBoundingClientRect();
       const visualOffsets = getVisualOffsets(getWindow(floating));
       const isFixed = positionMethod === 'fixed';
-      scale = createCoords(getCurrentCSSZoom(floating));
+      scale = createCoords(zoom);
       // `left` holds the width of a scrollbar on the left, which offsets fixed
       // elements too.
       originX =
@@ -276,6 +285,7 @@ export function computePosition(
     let {left: x, top: y, width, height} = rect;
     let frameWindow = referenceElement && getWindow(referenceElement);
     let frame = frameWindow && getFrameElement(frameWindow);
+    visibility = [[referenceElement || html, rect]];
 
     while (frame && frameWindow !== win) {
       const frameRect = frame.getBoundingClientRect();
@@ -289,6 +299,7 @@ export function computePosition(
         (y + frame.clientTop + parseFloat(paddingTop)) * frameScale.y;
       width *= frameScale.x;
       height *= frameScale.y;
+      visibility.push([frame, {left: x, top: y, width, height}]);
       frameWindow = getWindow(frame);
       frame = getFrameElement(frameWindow);
     }
@@ -647,13 +658,6 @@ export function computePosition(
       : `${sideOrigin} ${crossOrigin}`,
   );
 
-  // The anchor is hidden once it's outside the area it's visible in.
-  const hideElement = referenceElement || html;
-  const hideClip = getClip(
-    hideElement,
-    getAncestors(hideElement, getComputedStyle(hideElement).position).clippers,
-  );
-
   return {
     x,
     y,
@@ -661,11 +665,18 @@ export function computePosition(
     height: dimensions.height,
     side,
     align,
-    anchorHidden:
-      hideClip.top >= rect.top + rect.height ||
-      hideClip.bottom <= rect.top ||
-      hideClip.left >= rect.left + rect.width ||
-      hideClip.right <= rect.left,
+    anchorHidden: visibility.some(([element, {left, top, width, height}]) => {
+      const visible = getClip(
+        element,
+        getAncestors(element, getComputedStyle(element).position).clippers,
+      );
+      return (
+        visible.top >= top + height ||
+        visible.bottom <= top ||
+        visible.left >= left + width ||
+        visible.right <= left
+      );
+    }),
     arrowX: axis === 'x' ? arrowOffset : undefined,
     arrowY: axis === 'y' ? arrowOffset : undefined,
     // Tolerates floating-point noise.

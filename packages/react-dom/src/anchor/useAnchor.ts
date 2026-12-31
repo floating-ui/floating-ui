@@ -93,9 +93,11 @@ export function useAnchor(
   const anchorRef = React.useRef<AnchorReturn | null>(null);
   const currentOptionsRef = React.useRef<typeof anchorOptions | null>(null);
   const isInEffectRef = React.useRef(false);
+  const positionRef = React.useRef<PositionResult | null>(null);
 
   const handlePosition = React.useCallback(
     (position: PositionResult) => {
+      positionRef.current = position;
       const {side, align, anchorHidden, arrowUncentered} = position;
       const next = {side, align, anchorHidden, arrowUncentered};
       if (!isEqual(renderedRef.current, next)) {
@@ -108,7 +110,10 @@ export function useAnchor(
         }
       }
 
-      latestRef.current.onPosition?.(position);
+      // The render can position again, or stop tracking.
+      if (positionRef.current === position) {
+        latestRef.current.onPosition?.(position);
+      }
     },
     [latestRef],
   );
@@ -146,6 +151,7 @@ export function useAnchor(
     return () => {
       instance.stop();
       anchorRef.current = null;
+      positionRef.current = null;
     };
   }, [isActive, reference, floating, handlePosition, latestRef]);
 

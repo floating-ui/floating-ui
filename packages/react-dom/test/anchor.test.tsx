@@ -383,6 +383,95 @@ describe.skipIf(!inBrowser)('in a browser', () => {
     expect(renders).toBe(rendersBefore + 1);
   });
 
+  test('onPosition ends with the current position when a flip changes the layout', async () => {
+    const onPosition = vi.fn<(position: PositionResult) => void>();
+    function App() {
+      const [reference, setReference] = React.useState<Element | null>(null);
+      const [popup, setPopup] = React.useState<HTMLElement | null>(null);
+      const [arrow, setArrow] = React.useState<Element | null>(null);
+      const {floatingStyles, side} = useAnchor(reference, popup, {
+        align: 'start',
+        arrow,
+        onPosition,
+      });
+      return (
+        <>
+          <div
+            id="anchor"
+            ref={setReference}
+            style={{
+              position: 'absolute',
+              top: 100,
+              left: 100,
+              width: 8,
+              height: 20,
+            }}
+          />
+          <div
+            id="popup"
+            ref={setPopup}
+            style={{width: 60, height: 40, ...floatingStyles}}
+          >
+            {side === 'top' && (
+              <div ref={setArrow} style={{width: 10, height: 10}} />
+            )}
+          </div>
+        </>
+      );
+    }
+    render(<App />);
+    await nextFrames(3);
+    const before = $('popup').getBoundingClientRect().x;
+    onPosition.mockClear();
+
+    $('anchor').style.top = `${window.innerHeight - 30}px`;
+    window.dispatchEvent(new Event('resize'));
+    await Promise.resolve();
+    const rect = $('popup').getBoundingClientRect();
+    expect($('popup').dataset.side).toBe('top');
+    // The arrow moved it.
+    expect(rect.x).not.toBe(before);
+    expect(onPosition.mock.lastCall![0]).toMatchObject({x: rect.x, y: rect.y});
+  });
+
+  test("onPosition isn't called when a flip closes the popup", async () => {
+    const onPosition = vi.fn();
+    function App() {
+      const [popup, setPopup] = React.useState<HTMLElement | null>(null);
+      const [reference, setReference] = React.useState<Element | null>(null);
+      const [open, setOpen] = React.useState(true);
+      const {floatingStyles, side} = useAnchor(reference, popup, {
+        enabled: open,
+        onPosition,
+      });
+      React.useLayoutEffect(() => {
+        if (side === 'top') setOpen(false);
+      }, [side]);
+      return (
+        <>
+          <div
+            id="anchor"
+            ref={setReference}
+            style={{position: 'absolute', top: 100, width: 8, height: 20}}
+          />
+          <div ref={setPopup} style={{height: 40, ...floatingStyles}}>
+            {String(open)}
+          </div>
+        </>
+      );
+    }
+    const {container} = render(<App />);
+    await nextFrames(3);
+    expect(container.textContent).toBe('true');
+    onPosition.mockClear();
+
+    $('anchor').style.top = `${window.innerHeight - 30}px`;
+    window.dispatchEvent(new Event('resize'));
+    await Promise.resolve();
+    expect(container.textContent).toBe('false');
+    expect(onPosition).not.toHaveBeenCalled();
+  });
+
   test('renders when the anchor is hidden and shown', async () => {
     render(<Popup />);
     await nextFrames(3);

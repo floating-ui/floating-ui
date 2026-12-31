@@ -441,6 +441,42 @@ describe('computePosition', () => {
       expect(getGap()).toEqual({x: 0, y: 10});
     });
 
+    describe.each(['none', 'scale(1.5)'])(
+      'CSS zoom (container transform: %s)',
+      (transform) => {
+        test.each([
+          {container: 1, wrapper: 1, floating: 2},
+          {container: 1, wrapper: 2, floating: 1},
+          {container: 2, wrapper: 1, floating: 1},
+          {container: 2, wrapper: 1.5, floating: 0.5},
+        ])(
+          'container: $container, static wrapper: $wrapper, floating: $floating',
+          (zoom) => {
+            const container = appendContainer(
+              `position: relative; left: 40px; top: 30px; width: 300px; height: 200px; border: 5px solid; transform-origin: 0 0; transform: ${transform}; zoom: ${zoom.container};`,
+            );
+            const wrapper = document.createElement('div');
+            wrapper.style.cssText = `padding: 7px; zoom: ${zoom.wrapper};`;
+            container.append(wrapper);
+            wrapper.append(floating);
+            floating.style.zoom = String(zoom.floating);
+            floating.style.inset = '0 auto auto 0';
+            anchor.style.left = '110px';
+            anchor.style.top = '90px';
+
+            const {x, y} = compute('bottom', 'start', {
+              collisionAvoidance: {side: 'none', align: 'none'},
+            });
+            floating.style.translate = `${x}px ${y}px`;
+            const rect = floating.getBoundingClientRect();
+            const anchorRect = anchor.getBoundingClientRect();
+            expect(Math.abs(rect.left - anchorRect.left)).toBeLessThan(1.6);
+            expect(Math.abs(rect.top - anchorRect.bottom)).toBeLessThan(1.6);
+          },
+        );
+      },
+    );
+
     test('tracks an anchor in a padded iframe', async () => {
       const iframe = document.createElement('iframe');
       iframe.style.cssText =
@@ -459,5 +495,27 @@ describe('computePosition', () => {
       iframe.contentWindow!.scrollTo(0, 60);
       expect(compute('bottom', 'start').anchorHidden).toBe(true);
     });
+
+    test.each(['viewport', 'scroll container'])(
+      'hides an anchor in an iframe that the %s clips',
+      (clippedBy) => {
+        const container = appendContainer(
+          `position: absolute; left: 0; top: 0; width: 200px; height: 100px; overflow: ${
+            clippedBy === 'viewport' ? 'visible' : 'hidden'
+          };`,
+        );
+        const iframe = document.createElement('iframe');
+        iframe.style.cssText =
+          'position: absolute; left: 0; top: 0; width: 200px; height: 100px;';
+        container.append(iframe);
+        iframe.contentDocument!.body.append(anchor);
+        anchor.style.top = '30px';
+        expect(compute('bottom', 'start').anchorHidden).toBe(false);
+
+        iframe.style.top =
+          clippedBy === 'viewport' ? `${window.innerHeight}px` : '100px';
+        expect(compute('bottom', 'start').anchorHidden).toBe(true);
+      },
+    );
   });
 });

@@ -31,6 +31,11 @@ export function trackPosition(
   const {trackAnchor = true} = options;
   const anchor: Element | undefined = unwrapElement(reference);
   const targets = new Set<EventTarget>();
+  // Scrolling the context element, such as an editor, can move a virtual anchor
+  // inside it.
+  if (anchor && anchor !== reference) {
+    targets.add(anchor);
+  }
   let isPending = false;
   let isStopped = false;
 

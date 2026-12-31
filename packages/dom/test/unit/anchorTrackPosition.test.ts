@@ -103,6 +103,25 @@ describe('trackPosition', () => {
     expect(update).toHaveBeenCalledTimes(1);
   });
 
+  test('follows a virtual anchor that its context element scrolls', async () => {
+    const update = await track(true, {
+      contextElement: scroller,
+      getBoundingClientRect: () => anchor.getBoundingClientRect(),
+    });
+
+    scroller.dispatchEvent(new Event('scroll'));
+    await flushMicrotasks();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  test('ignores an anchor that scrolls its own content', async () => {
+    const update = await track();
+
+    anchor.dispatchEvent(new Event('scroll'));
+    await flushMicrotasks();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   test('only tracks the window when the anchor is not tracked', async () => {
     const update = await track(false);
 
