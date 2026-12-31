@@ -29,15 +29,37 @@ export function getDocumentElement(node: Node | Window): HTMLElement {
 }
 
 export function isNode(value: unknown): value is Node {
-  return isInstance(value, 'Node');
+  if (isInstance(value, 'Node')) {
+    return true;
+  }
+
+  // An adopted node can retain a prototype from a third window. Use a
+  // native Node method to distinguish it from a node-like mock.
+  if (
+    typeof window !== 'undefined' &&
+    typeof (value as Node | null)?.nodeType === 'number'
+  ) {
+    try {
+      return window.Node.prototype.isSameNode.call(value, value as Node);
+    } catch (_e) {
+      // Not a native Node.
+    }
+  }
+
+  return false;
 }
 
 export function isElement(value: unknown): value is Element {
-  return isInstance(value, 'Element');
+  return (
+    isInstance(value, 'Element') || (isNode(value) && value.nodeType === 1)
+  );
 }
 
 export function isHTMLElement(value: unknown): value is HTMLElement {
-  return isInstance(value, 'HTMLElement');
+  return (
+    isInstance(value, 'HTMLElement') ||
+    (isElement(value) && value.namespaceURI === 'http://www.w3.org/1999/xhtml')
+  );
 }
 
 export function isShadowRoot(value: unknown): value is ShadowRoot {
@@ -45,8 +67,29 @@ export function isShadowRoot(value: unknown): value is ShadowRoot {
 }
 
 function getShadowHost(node: any): Element | undefined | false {
-  // 11 is DOCUMENT_FRAGMENT_NODE; only a shadow root has a `host`.
-  return node?.nodeType === 11 && node.host;
+  if (
+    node?.nodeType !== 11 ||
+    typeof window === 'undefined' ||
+    !window.ShadowRoot ||
+    !node.host
+  ) {
+    return false;
+  }
+
+  if (node instanceof window.ShadowRoot) {
+    return node.host;
+  }
+
+  // A DocumentFragment can have a custom host property. Check the native
+  // getter for shadow roots from other windows.
+  try {
+    return Object.getOwnPropertyDescriptor(
+      window.ShadowRoot.prototype,
+      'host',
+    )?.get?.call(node);
+  } catch (_e) {
+    return false;
+  }
 }
 
 export function isOverflowElement(element: Element): boolean {
