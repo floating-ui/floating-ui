@@ -1,7 +1,9 @@
+// `instance` and its `refs` and `update` are stable, and the config effect has
+// to run on every commit.
+/* eslint-disable react-hooks/exhaustive-deps */
 import {computePosition} from '@floating-ui/dom';
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
-import useModernLayoutEffect from 'use-isomorphic-layout-effect';
 
 import type {
   ReferenceType,
@@ -10,9 +12,112 @@ import type {
   UseFloatingReturn,
 } from './types';
 import {deepEqual} from './utils/deepEqual';
-import {getDPR} from './utils/getDPR';
-import {roundByDPR} from './utils/roundByDPR';
-import {useLatestRef} from './utils/useLatestRef';
+
+const SafeReact = {...React} as typeof React;
+
+// React <19 warns about layout effects on the server.
+const useLayoutEffect =
+  typeof document === 'undefined' ? () => {} : React.useLayoutEffect;
+
+// Insertion effects run before any layout effect in the commit, including
+// children's, so they never read the previous render's value. React <18 has
+// none, so write during render instead: a render that suspends can briefly
+// publish uncommitted values, but the next render overwrites them.
+const useInsertionEffect =
+  SafeReact.useInsertionEffect || ((fn: () => void) => fn());
+
+interface Instance<RT extends ReferenceType> {
+  options: UseFloatingOptions;
+  /** The last computed data, which can be ahead of the rendered data. */
+  data: UseFloatingData;
+  /** The config and arrow elements of the previous commit. */
+  applied?: Array<unknown> | null;
+  mount: () => () => void;
+  refs: UseFloatingReturn<RT>['refs'];
+  update: () => void;
+}
+
+// Keep the long-lived update and cleanup functions outside the render scope
+// so they don't retain the initial middleware and its DOM elements.
+function createInstance<RT extends ReferenceType>(
+  options: UseFloatingOptions,
+  data: UseFloatingData,
+  setData: (value: UseFloatingData) => void,
+  setReference: (node: RT | null) => void,
+  setFloating: (node: HTMLElement | null) => void,
+): Instance<RT> {
+  function createSetter<T>(
+    ref: React.MutableRefObject<T | null>,
+    setState: (node: T | null) => void,
+  ) {
+    return (node: T | null) => {
+      if (node !== ref.current) {
+        ref.current = node;
+        setState(node);
+      }
+    };
+  }
+
+  const referenceRef: React.MutableRefObject<RT | null> = {current: null};
+  const floatingRef: React.MutableRefObject<HTMLElement | null> = {
+    current: null,
+  };
+
+  let mounted = false;
+  let lastUpdateId = 0;
+  let lastResolvedId = 0;
+
+  const instance: Instance<RT> = {
+    options,
+    data,
+    refs: {
+      reference: referenceRef,
+      floating: floatingRef,
+      setReference: createSetter(referenceRef, setReference),
+      setFloating: createSetter(floatingRef, setFloating),
+    },
+    mount() {
+      mounted = true;
+      return () => {
+        mounted = false;
+      };
+    },
+    update() {
+      if (referenceRef.current && floatingRef.current) {
+        const updateId = ++lastUpdateId;
+        computePosition(
+          referenceRef.current,
+          floatingRef.current,
+          instance.options,
+        ).then((data) => {
+          // Async middleware can finish out of order. A pending update should
+          // still allow progress, but a newer result must never be
+          // overwritten.
+          if (!mounted || updateId < lastResolvedId) {
+            return;
+          }
+          lastResolvedId = updateId;
+
+          const fullData = {
+            ...data,
+            // The floating element's position may be recomputed while it's
+            // closed but still mounted (such as when transitioning out). To
+            // ensure `isPositioned` will be `false` initially on the next
+            // open, avoid setting it to `true` when `open === false` (must be
+            // specified).
+            isPositioned: instance.options.open !== false,
+          };
+          if (!deepEqual(instance.data, fullData)) {
+            instance.data = fullData;
+            ReactDOM.flushSync(() => setData(fullData));
+          }
+        });
+      }
+    },
+  };
+
+  return instance;
+}
 
 /**
  * Provides data to position a floating element.
@@ -40,192 +145,106 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
     middlewareData: {},
     isPositioned: false,
   });
-
-  const [latestMiddleware, setLatestMiddleware] = React.useState(middleware);
-
-  if (!deepEqual(latestMiddleware, middleware)) {
-    setLatestMiddleware(middleware);
-  }
-
   const [_reference, _setReference] = React.useState<RT | null>(null);
   const [_floating, _setFloating] = React.useState<HTMLElement | null>(null);
 
-  const setReference = React.useCallback((node: RT | null) => {
-    if (node !== referenceRef.current) {
-      referenceRef.current = node;
-      _setReference(node);
-    }
-  }, []);
+  const reference = (externalReference || _reference) as RT | null;
+  const floating = externalFloating || _floating;
 
-  const setFloating = React.useCallback((node: HTMLElement | null) => {
-    if (node !== floatingRef.current) {
-      floatingRef.current = node;
-      _setFloating(node);
-    }
-  }, []);
-
-  const referenceEl = (externalReference || _reference) as RT | null;
-  const floatingEl = externalFloating || _floating;
-
-  const referenceRef = React.useRef<RT | null>(null);
-  const floatingRef = React.useRef<HTMLElement | null>(null);
-  const dataRef = React.useRef(data);
-  const updateIdRef = React.useRef(0);
-  const lastResolvedIdRef = React.useRef(0);
-
-  const hasWhileElementsMounted = whileElementsMounted != null;
-  const whileElementsMountedRef = useLatestRef(whileElementsMounted);
-  const configRef = useLatestRef({
-    placement,
-    strategy,
-    middleware: latestMiddleware,
-    ...(platform && {platform}),
-    open,
-  });
-
-  const update = React.useCallback(() => {
-    if (!referenceRef.current || !floatingRef.current) {
-      return;
-    }
-
-    const updateId = ++updateIdRef.current;
-    computePosition(
-      referenceRef.current,
-      floatingRef.current,
-      configRef.current,
-    ).then((data) => {
-      // Async middleware can finish out of order. A pending update should
-      // still allow progress, but a newer result must never be overwritten.
-      if (!isMountedRef.current || updateId < lastResolvedIdRef.current) {
-        return;
-      }
-      lastResolvedIdRef.current = updateId;
-
-      const fullData = {
-        ...data,
-        // The floating element's position may be recomputed while it's closed
-        // but still mounted (such as when transitioning out). To ensure
-        // `isPositioned` will be `false` initially on the next open, avoid
-        // setting it to `true` when `open === false` (must be specified).
-        isPositioned: configRef.current.open !== false,
-      };
-      if (!deepEqual(dataRef.current, fullData)) {
-        dataRef.current = fullData;
-        ReactDOM.flushSync(() => {
-          setData(fullData);
-        });
-      }
-    });
-  }, [configRef]);
-
-  useModernLayoutEffect(() => {
-    if (open === false && dataRef.current.isPositioned) {
-      dataRef.current.isPositioned = false;
-      setData((data) => ({...data, isPositioned: false}));
-    }
-  }, [open]);
-
-  const isMountedRef = React.useRef(false);
-  useModernLayoutEffect(() => {
-    isMountedRef.current = true;
-    return () => {
-      isMountedRef.current = false;
-    };
-  }, []);
-
-  const skipConfigUpdateRef = React.useRef(false);
-  useModernLayoutEffect(() => {
-    if (referenceEl) referenceRef.current = referenceEl;
-    if (floatingEl) floatingRef.current = floatingEl;
-
-    if (referenceEl && floatingEl) {
-      skipConfigUpdateRef.current = true;
-      if (whileElementsMountedRef.current) {
-        return whileElementsMountedRef.current(referenceEl, floatingEl, update);
-      }
-
-      update();
-    }
-  }, [
-    referenceEl,
-    floatingEl,
-    update,
-    whileElementsMountedRef,
-    hasWhileElementsMounted,
-  ]);
-
-  // `update` reads the config from a ref so that changing it doesn't recreate
-  // `whileElementsMounted`. Recreating `autoUpdate` during a ResizeObserver
-  // delivery (e.g. a placement change after a flip) is reported as a loop.
-  // Run this effect on every setup as well, so the skip only applies to
-  // the commit that mounted the elements or restarted the subscription.
-  useModernLayoutEffect(() => {
-    if (referenceEl && floatingEl && !skipConfigUpdateRef.current) {
-      update();
-    }
-    skipConfigUpdateRef.current = false;
-  }, [
-    referenceEl,
-    floatingEl,
-    update,
-    hasWhileElementsMounted,
-    placement,
-    strategy,
-    latestMiddleware,
-  ]);
-
-  const refs = React.useMemo(
-    () => ({
-      reference: referenceRef,
-      floating: floatingRef,
-      setReference,
-      setFloating,
-    }),
-    [setReference, setFloating],
+  const positionOptions = {placement, strategy, middleware, platform, open};
+  const [instance] = React.useState(() =>
+    createInstance<RT>(
+      positionOptions,
+      data,
+      setData,
+      _setReference,
+      _setFloating,
+    ),
   );
 
+  const {refs, update} = instance;
+
+  useInsertionEffect(() => {
+    instance.options = positionOptions;
+  });
+
+  useLayoutEffect(instance.mount, [instance]);
+
+  useLayoutEffect(() => {
+    if (reference) refs.reference.current = reference;
+    if (floating) refs.floating.current = floating;
+    // This setup computes with the latest config, so the effect below, which
+    // runs in the same commit, must not compute again.
+    instance.applied = null;
+
+    if (reference && floating) {
+      if (whileElementsMounted) {
+        return (whileElementsMounted as any)(reference, floating, update);
+      }
+
+      update();
+    }
+  }, [reference, floating, !whileElementsMounted]);
+
+  // `update` reads the config from the instance so that changing it doesn't
+  // recreate `whileElementsMounted`. Recreating `autoUpdate` during a
+  // ResizeObserver delivery (e.g. a placement change after a flip) is reported
+  // as a loop.
+  useLayoutEffect(() => {
+    if (open === false && instance.data.isPositioned) {
+      setData((instance.data = {...instance.data, isPositioned: false}));
+    }
+
+    const config = [
+      placement,
+      strategy,
+      middleware,
+      // React has already updated the refs of the previous config, so an arrow
+      // that was removed can only be detected from the element it had.
+      middleware?.map((item: any) => item?.options?.[0]?.element?.current),
+    ];
+    if (
+      reference &&
+      floating &&
+      instance.applied &&
+      !deepEqual(instance.applied, config)
+    ) {
+      update();
+    }
+    instance.applied = config;
+  });
+
   const elements = React.useMemo(
-    () => ({reference: referenceEl, floating: floatingEl}),
-    [referenceEl, floatingEl],
+    () => ({reference, floating}),
+    [reference, floating],
   );
 
   const floatingStyles = React.useMemo(() => {
-    const initialStyles = {
+    const styles: React.CSSProperties = {
       position: strategy,
       left: 0,
       top: 0,
     };
 
-    if (!elements.floating) {
-      return initialStyles;
+    if (floating) {
+      const dpr = floating.ownerDocument.defaultView?.devicePixelRatio || 1;
+      const x = Math.round(data.x * dpr) / dpr;
+      const y = Math.round(data.y * dpr) / dpr;
+
+      if (transform) {
+        styles.transform = `translate(${x}px, ${y}px)`;
+        if (dpr >= 1.5) styles.willChange = 'transform';
+      } else {
+        styles.left = x;
+        styles.top = y;
+      }
     }
 
-    const x = roundByDPR(elements.floating, data.x);
-    const y = roundByDPR(elements.floating, data.y);
-
-    if (transform) {
-      return {
-        ...initialStyles,
-        transform: `translate(${x}px, ${y}px)`,
-        ...(getDPR(elements.floating) >= 1.5 && {willChange: 'transform'}),
-      };
-    }
-
-    return {
-      position: strategy,
-      left: x,
-      top: y,
-    };
-  }, [strategy, transform, elements.floating, data.x, data.y]);
+    return styles;
+  }, [strategy, transform, floating, data.x, data.y]);
 
   return React.useMemo(
-    () => ({
-      ...data,
-      update,
-      refs,
-      elements,
-      floatingStyles,
-    }),
-    [data, update, refs, elements, floatingStyles],
+    () => ({...data, update, refs, elements, floatingStyles}),
+    [data, elements, floatingStyles],
   );
 }

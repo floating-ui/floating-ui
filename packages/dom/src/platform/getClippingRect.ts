@@ -1,83 +1,55 @@
-import type {
-  Boundary,
-  ClientRectObject,
-  Rect,
-  RootBoundary,
-  Strategy,
-} from '@floating-ui/core';
-import {rectToClientRect} from '@floating-ui/core';
+import type {Boundary, Rect, RootBoundary, Strategy} from '@floating-ui/core';
 import {max, min} from '@floating-ui/utils';
 import {
   getComputedStyle,
   getDocumentElement,
-  getOverflowAncestors,
   getParentNode,
+  getWindow,
   isContainingBlock,
+  isElement,
+  isHTMLElement,
   isLastTraversableNode,
+  isOverflowStyle,
   isTopLayer,
 } from '@floating-ui/utils/dom';
 
 import type {Platform, ReferenceElement} from '../types';
-import {getBoundingClientRect} from '../utils/getBoundingClientRect';
 import {getDocumentRect} from '../utils/getDocumentRect';
+import {getPaddingBox} from '../utils/getPaddingBox';
 import {getViewportRect} from '../utils/getViewportRect';
 import {getVisualOffsets} from '../utils/getVisualOffsets';
-import {getScale} from './getScale';
-import {isElement} from './isElement';
 
 type PlatformWithCache = Platform & {
   _c: Map<ReferenceElement, Element[]>;
 };
 
-// Returns the inner client rect, subtracting scrollbars if present.
-function getInnerBoundingClientRect(
-  element: Element,
-  strategy: Strategy,
-): Rect {
-  const clientRect = getBoundingClientRect(element, true, strategy === 'fixed');
-  const top = clientRect.top + element.clientTop;
-  const left = clientRect.left + element.clientLeft;
-  const scale = getScale(element);
-  const width = element.clientWidth * scale.x;
-  const height = element.clientHeight * scale.y;
-  const x = left * scale.x;
-  const y = top * scale.y;
-
-  return {
-    width,
-    height,
-    x,
-    y,
-  };
-}
-
-function getClientRectFromClippingAncestor(
+function getClippingAncestorRect(
   element: Element,
   clippingAncestor: Element | RootBoundary,
   strategy: Strategy,
-): ClientRectObject {
-  let rect: Rect;
-
+): Rect {
   if (
     clippingAncestor === 'viewport' ||
     clippingAncestor === 'layoutViewport'
   ) {
-    rect = getViewportRect(element, strategy, clippingAncestor);
-  } else if (clippingAncestor === 'document') {
-    rect = getDocumentRect(getDocumentElement(element));
-  } else if (isElement(clippingAncestor)) {
-    rect = getInnerBoundingClientRect(clippingAncestor, strategy);
-  } else {
-    const visualOffsets = getVisualOffsets(element);
-    rect = {
-      x: clippingAncestor.x - visualOffsets.x,
-      y: clippingAncestor.y - visualOffsets.y,
-      width: clippingAncestor.width,
-      height: clippingAncestor.height,
-    };
+    return getViewportRect(element, strategy, clippingAncestor);
   }
 
-  return rectToClientRect(rect);
+  if (clippingAncestor === 'document') {
+    return getDocumentRect(getDocumentElement(element));
+  }
+
+  if (isElement(clippingAncestor)) {
+    return getPaddingBox(clippingAncestor);
+  }
+
+  const visualOffsets = getVisualOffsets(getWindow(element));
+  return {
+    x: clippingAncestor.x - visualOffsets.x,
+    y: clippingAncestor.y - visualOffsets.y,
+    width: clippingAncestor.width,
+    height: clippingAncestor.height,
+  };
 }
 
 // A "clipping ancestor" is an `overflow` element with the characteristic of
@@ -87,63 +59,50 @@ function getClippingElementAncestors(
   element: Element,
   cache: PlatformWithCache['_c'],
 ): Array<Element> {
-  const cachedResult = cache.get(element);
-  if (cachedResult) {
-    return cachedResult;
+  const cached = cache.get(element);
+  if (cached) {
+    return cached;
   }
 
-  let result = getOverflowAncestors(element, [], false).filter(
-    (el) => isElement(el) && !isLastTraversableNode(el),
-  ) as Array<Element>;
-  let lastKeptComputedStyle: CSSStyleDeclaration | null = null;
-  const elementIsFixed = getComputedStyle(element).position === 'fixed';
-  let currentNode: Node | null = elementIsFixed
-    ? getParentNode(element)
-    : element;
+  const result: Array<Element> = [];
+  // Position of the containing block chain below the current node.
+  let position = '';
+
+  let currentNode: Node = element;
 
   // https://developer.mozilla.org/en-US/docs/Web/CSS/Containing_block#identifying_the_containing_block
   while (isElement(currentNode) && !isLastTraversableNode(currentNode)) {
-    const computedStyle = getComputedStyle(currentNode);
-    const currentNodeIsContaining = isContainingBlock(currentNode);
-    // Position of the containing block chain below the current node. A fixed
-    // element whose containing block hasn't been found yet is a fixed chain.
-    const lastPosition = lastKeptComputedStyle
-      ? lastKeptComputedStyle.position
-      : elementIsFixed
-        ? 'fixed'
-        : '';
+    const css = getComputedStyle(currentNode);
 
     // A non-containing ancestor does not clip the element when the chain
     // below it escapes it: a fixed chain escapes all ancestors up to the
     // next containing block, an absolute chain escapes static ancestors.
-    const shouldDropCurrentNode =
-      !currentNodeIsContaining &&
-      (lastPosition === 'fixed' ||
-        (lastPosition === 'absolute' && computedStyle.position === 'static'));
+    if (
+      !(
+        position === 'fixed' ||
+        (position === 'absolute' && css.position === 'static')
+      ) ||
+      isContainingBlock(css)
+    ) {
+      position = css.position;
 
-    if (shouldDropCurrentNode) {
-      // Drop non-containing blocks.
-      result = result.filter((ancestor) => ancestor !== currentNode);
-    } else {
-      // The kept node carries the chain position for the next iteration.
-      lastKeptComputedStyle = computedStyle;
+      if (
+        currentNode !== element &&
+        isHTMLElement(currentNode) &&
+        isOverflowStyle(css)
+      ) {
+        result.push(currentNode);
+      }
     }
 
+    // Ancestors of a top-layer element cannot clip its descendants.
     if (isTopLayer(currentNode)) {
-      // Descendants can be clipped within the top layer, but ancestors of
-      // the top-layer element cannot clip them.
-      const externalAncestors = getOverflowAncestors(currentNode, [], false);
-      result = result.filter(
-        (ancestor) => !externalAncestors.includes(ancestor),
-      );
       break;
     }
-
     currentNode = getParentNode(currentNode);
   }
 
   cache.set(element, result);
-
   return result;
 }
 
@@ -163,40 +122,25 @@ export function getClippingRect(
     strategy: Strategy;
   },
 ): Rect {
-  const elementClippingAncestors =
-    boundary === 'clippingAncestors'
-      ? isTopLayer(element)
+  const clippingAncestors: Array<Element | RootBoundary> =
+    boundary !== 'clippingAncestors'
+      ? ([] as Array<Element | RootBoundary>).concat(boundary)
+      : isTopLayer(element)
         ? []
-        : getClippingElementAncestors(element, this._c)
-      : [].concat(boundary);
-  const clippingAncestors = [...elementClippingAncestors, rootBoundary];
+        : getClippingElementAncestors(element, this._c);
 
-  const firstRect = getClientRectFromClippingAncestor(
-    element,
-    clippingAncestors[0],
-    strategy,
-  );
-  let top = firstRect.top;
-  let right = firstRect.right;
-  let bottom = firstRect.bottom;
-  let left = firstRect.left;
+  let x = -Infinity;
+  let y = -Infinity;
+  let right = Infinity;
+  let bottom = Infinity;
 
-  for (let i = 1; i < clippingAncestors.length; i++) {
-    const rect = getClientRectFromClippingAncestor(
-      element,
-      clippingAncestors[i],
-      strategy,
-    );
-    top = max(rect.top, top);
-    right = min(rect.right, right);
-    bottom = min(rect.bottom, bottom);
-    left = max(rect.left, left);
+  for (const clippingAncestor of [...clippingAncestors, rootBoundary]) {
+    const rect = getClippingAncestorRect(element, clippingAncestor, strategy);
+    x = max(rect.x, x);
+    y = max(rect.y, y);
+    right = min(rect.x + rect.width, right);
+    bottom = min(rect.y + rect.height, bottom);
   }
 
-  return {
-    width: right - left,
-    height: bottom - top,
-    x: left,
-    y: top,
-  };
+  return {width: right - x, height: bottom - y, x, y};
 }

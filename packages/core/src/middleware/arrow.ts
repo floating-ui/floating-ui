@@ -3,12 +3,13 @@ import {
   clamp,
   evaluate,
   getAlignment,
-  getAlignmentAxis,
-  getAxisLength,
+  getOppositeAxis,
   getPaddingObject,
+  getSideAxis,
   min,
 } from '@floating-ui/utils';
 
+import {axisProps} from '../constants';
 import type {Derivable, Middleware} from '../types';
 
 export interface ArrowOptions {
@@ -45,13 +46,10 @@ export const arrow = (
     }
 
     const paddingObject = getPaddingObject(padding);
-    const axis = getAlignmentAxis(placement);
-    const length = getAxisLength(axis);
+    const axis = getOppositeAxis(getSideAxis(placement));
+    const [length, minSide, maxSide] = axisProps[axis];
     const arrowDimensions = await platform.getDimensions(element);
-    const isYAxis = axis === 'y';
-    const minProp = isYAxis ? 'top' : 'left';
-    const maxProp = isYAxis ? 'bottom' : 'right';
-    const clientProp = isYAxis ? 'clientHeight' : 'clientWidth';
+    const clientProp = axis === 'y' ? 'clientHeight' : 'clientWidth';
 
     const endDiff =
       rects.reference[length] +
@@ -74,8 +72,8 @@ export const arrow = (
     // centered, modify the padding so that it is centered.
     const largestPossiblePadding =
       clientSize / 2 - arrowDimensions[length] / 2 - 1;
-    const minPadding = min(paddingObject[minProp], largestPossiblePadding);
-    const maxPadding = min(paddingObject[maxProp], largestPossiblePadding);
+    const minPadding = min(paddingObject[minSide], largestPossiblePadding);
+    const maxPadding = min(paddingObject[maxSide], largestPossiblePadding);
 
     // Make sure the arrow doesn't overflow the floating element if the center
     // point is outside the floating element's bounds.
@@ -90,17 +88,13 @@ export const arrow = (
     // a single reset is performed when this is true.
     const shouldAddOffset =
       !middlewareData.arrow &&
-      getAlignment(placement) != null &&
+      getAlignment(placement) &&
       center !== offset &&
       rects.reference[length] / 2 -
         (center < minPadding ? minPadding : maxPadding) -
         arrowDimensions[length] / 2 <
         0;
-    const alignmentOffset = shouldAddOffset
-      ? center < minPadding
-        ? center - minPadding
-        : center - max
-      : 0;
+    const alignmentOffset = shouldAddOffset ? center - offset : 0;
 
     return {
       [axis]: state[axis] + alignmentOffset,

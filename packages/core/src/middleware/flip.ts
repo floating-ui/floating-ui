@@ -1,6 +1,7 @@
 import type {Placement} from '@floating-ui/utils';
 import {
   evaluate,
+  getAlignment,
   getAlignmentSides,
   getExpandedPlacements,
   getOppositeAxisPlacements,
@@ -91,83 +92,71 @@ export const flip = (
       return {};
     }
 
-    const side = getSide(placement);
+    // Copied before awaiting: overlapping calls can reuse the same array.
+    const fallbackPlacements = specifiedFallbackPlacements && [
+      ...specifiedFallbackPlacements,
+    ];
     const initialSideAxis = getSideAxis(initialPlacement);
-    const isBasePlacement = getSide(initialPlacement) === initialPlacement;
-    const rtl = await platform.isRTL?.(elements.floating);
-
-    const fallbackPlacements =
-      specifiedFallbackPlacements ||
-      (isBasePlacement || !flipAlignment
-        ? [getOppositePlacement(initialPlacement)]
-        : getExpandedPlacements(initialPlacement));
-
     const hasFallbackAxisSideDirection = fallbackAxisSideDirection !== 'none';
-
-    if (!specifiedFallbackPlacements && hasFallbackAxisSideDirection) {
-      fallbackPlacements.push(
-        ...getOppositeAxisPlacements(
-          initialPlacement,
-          flipAlignment,
-          fallbackAxisSideDirection,
-          rtl,
-        ),
-      );
-    }
-
-    const placements = [initialPlacement, ...fallbackPlacements];
-
+    const rtl = await platform.isRTL?.(elements.floating);
     const overflow = await platform.detectOverflow(
       state,
       detectOverflowOptions,
     );
 
-    const overflows = [];
-    let overflowsData = middlewareData.flip?.overflows || [];
-
-    if (checkMainAxis) {
-      overflows.push(overflow[side]);
-    }
-
-    if (checkCrossAxis) {
-      const sides = getAlignmentSides(placement, rects, rtl);
-      overflows.push(overflow[sides[0]], overflow[sides[1]]);
-    }
-
-    overflowsData = [...overflowsData, {placement, overflows}];
+    const overflows = [
+      ...(checkMainAxis ? [getSide(placement)] : []),
+      ...(checkCrossAxis ? getAlignmentSides(placement, rects, rtl) : []),
+      // Scaled layouts add floating-point noise to elements that fit exactly.
+    ].map((side) => (Math.abs(overflow[side]) < 1e-4 ? 0 : overflow[side]));
 
     // One or more sides is overflowing.
-    if (!overflows.every((side) => side <= 0)) {
+    if (!overflows.every((overflow) => overflow <= 0)) {
+      const overflowsData = [
+        ...(middlewareData.flip?.overflows || []),
+        {placement, overflows},
+      ];
+      const placements = [
+        initialPlacement,
+        ...(fallbackPlacements || [
+          ...(flipAlignment && getAlignment(initialPlacement)
+            ? getExpandedPlacements(initialPlacement)
+            : [getOppositePlacement(initialPlacement)]),
+          ...(hasFallbackAxisSideDirection
+            ? getOppositeAxisPlacements(
+                initialPlacement,
+                flipAlignment,
+                fallbackAxisSideDirection,
+                rtl,
+              )
+            : []),
+        ]),
+      ];
       const nextIndex = (middlewareData.flip?.index || 0) + 1;
       const nextPlacement = placements[nextIndex];
 
-      if (nextPlacement) {
-        const ignoreCrossAxisOverflow =
-          checkCrossAxis === 'alignment'
-            ? initialSideAxis !== getSideAxis(nextPlacement)
-            : false;
-
-        if (
-          !ignoreCrossAxisOverflow ||
+      if (
+        nextPlacement &&
+        (checkCrossAxis !== 'alignment' ||
+          getSideAxis(nextPlacement) === initialSideAxis ||
           // We leave the current main axis only if every placement on that axis
           // overflows the main axis.
-          overflowsData.every((d) =>
-            getSideAxis(d.placement) === initialSideAxis
-              ? d.overflows[0] > 0
-              : true,
-          )
-        ) {
-          // Try next placement and re-run the lifecycle.
-          return {
-            data: {
-              index: nextIndex,
-              overflows: overflowsData,
-            },
-            reset: {
-              placement: nextPlacement,
-            },
-          };
-        }
+          overflowsData.every(
+            (d) =>
+              getSideAxis(d.placement) !== initialSideAxis ||
+              d.overflows[0] > 0,
+          ))
+      ) {
+        // Try next placement and re-run the lifecycle.
+        return {
+          data: {
+            index: nextIndex,
+            overflows: overflowsData,
+          },
+          reset: {
+            placement: nextPlacement,
+          },
+        };
       }
 
       // First, find the candidates that fit on the mainAxis side of overflow,
@@ -179,6 +168,12 @@ export const flip = (
       // Otherwise fallback.
       if (!resetPlacement) {
         if (fallbackStrategy === 'bestFit') {
+          const getTotalOverflow = (d: (typeof overflowsData)[number]) =>
+            d.overflows.reduce(
+              (acc, overflow) => acc + (overflow > 0 ? overflow : 0),
+              0,
+            );
+
           resetPlacement = overflowsData
             .filter((d) => {
               const currentSideAxis = getSideAxis(d.placement);
@@ -190,17 +185,8 @@ export const flip = (
                 currentSideAxis === 'y'
               );
             })
-            .map(
-              (d) =>
-                [
-                  d.placement,
-                  d.overflows.reduce(
-                    (acc, overflow) => acc + (overflow > 0 ? overflow : 0),
-                    0,
-                  ),
-                ] as const,
-            )
-            .sort((a, b) => a[1] - b[1])[0]?.[0];
+            .sort((a, b) => getTotalOverflow(a) - getTotalOverflow(b))[0]
+            ?.placement;
         } else if (fallbackStrategy === 'initialPlacement') {
           resetPlacement = initialPlacement;
         }

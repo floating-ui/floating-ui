@@ -1,9 +1,12 @@
 import type {Rect, RootBoundary, Strategy} from '@floating-ui/core';
-import {getComputedStyle, getWindow, isWebKit} from '@floating-ui/utils/dom';
+import {
+  getComputedStyle,
+  getDocumentElement,
+  getWindow,
+  isWebKit,
+} from '@floating-ui/utils/dom';
 
-import {getDocumentElement} from '../platform/getDocumentElement';
 import {getCurrentCSSZoom} from './getCurrentCSSZoom';
-import {getWindowScrollBarX} from './getWindowScrollBarX';
 
 // Safety check: ensure the scrollbar space is reasonable in case this
 // calculation is affected by unusual styles.
@@ -20,10 +23,8 @@ export function getViewportRect(
   strategy: Strategy,
   rootBoundary: ViewportRootBoundary = 'viewport',
 ): Rect {
-  const isLayoutViewport = rootBoundary === 'layoutViewport';
-  const win = getWindow(element);
   const html = getDocumentElement(element);
-  const visualViewport = win.visualViewport;
+  const visualViewport = getWindow(element).visualViewport;
 
   let width = html.clientWidth;
   let height = html.clientHeight;
@@ -31,62 +32,46 @@ export function getViewportRect(
   let y = 0;
 
   if (visualViewport) {
+    const isVisual = rootBoundary === 'viewport';
     // Client coordinates are relative to the layout viewport, except in
     // WebKit with an `absolute` strategy, where they are relative to the
     // visual viewport.
-    const layoutRelativeClientCoords = !isWebKit() || strategy === 'fixed';
+    const factor = +isVisual - +(isWebKit() && strategy !== 'fixed');
 
-    if (isLayoutViewport) {
-      if (!layoutRelativeClientCoords) {
-        x = -visualViewport.offsetLeft;
-        y = -visualViewport.offsetTop;
-      }
-    } else {
+    x = visualViewport.offsetLeft * factor;
+    y = visualViewport.offsetTop * factor;
+
+    if (isVisual) {
       width = visualViewport.width;
       height = visualViewport.height;
-
-      if (layoutRelativeClientCoords) {
-        x = visualViewport.offsetLeft;
-        y = visualViewport.offsetTop;
-      }
     }
   }
 
-  const htmlRect = html.getBoundingClientRect();
-  const windowScrollbarX = getWindowScrollBarX(html, htmlRect);
   // `scrollbar-gutter: stable` on the <html> reserves gutter space that shrinks
   // the visual width. In standards mode, only the border box reflects it. In
   // quirks mode, `html.clientWidth` also shrinks, so compare it with the chosen
-  // viewport width instead. A left-side scrollbar (`windowScrollbarX > 0`) is
-  // already handled by `getHTMLOffset`/`visualViewport.width`; skip it here.
-  // `both-edges` also shifts the <html> origin by the inline-start gutter, so it
-  // fails that same check and stays uncorrected. The layout width is used
-  // rather than `htmlRect.width` so a root transform is not mistaken for one.
+  // viewport width instead. The layout width is used rather than the border box
+  // width so a root transform is not mistaken for one.
   const reservedWidth =
-    win.document.compatMode === 'BackCompat'
+    html.ownerDocument.compatMode === 'BackCompat'
       ? width - html.clientWidth
       : html.clientWidth - html.offsetWidth * getCurrentCSSZoom(html);
 
   if (
-    windowScrollbarX <= 0 &&
     reservedWidth > 0 &&
     reservedWidth / getCurrentCSSZoom(html.ownerDocument.body || html) <=
-      SCROLLBAR_MAX
+      SCROLLBAR_MAX &&
+    // A left-side scrollbar is already handled by `getOffsetSpace` and
+    // `visualViewport.width`. `both-edges` also shifts the <html> origin by the
+    // inline-start gutter, so it fails this check and stays uncorrected.
+    html.getBoundingClientRect().left + html.scrollLeft <= 0 &&
+    // Only a declared gutter (`stable [both-edges]`) reserves space; any other
+    // narrowing of the <html> box (a margin, a width) must not be treated as
+    // one.
+    /^s/.test(getComputedStyle(html).scrollbarGutter)
   ) {
-    // Only a declared gutter reserves space; any other narrowing of the <html>
-    // box (a margin, a width, a transform) must not be treated as one. Read
-    // last so the style lookup stays off the common path.
-    const scrollbarGutter = getComputedStyle(html).scrollbarGutter;
-
-    if (scrollbarGutter && scrollbarGutter !== 'auto') {
-      width -= reservedWidth;
-    }
+    width -= reservedWidth;
   }
 
-  return {
-    width,
-    height,
-    x,
-    y,
-  };
+  return {width, height, x, y};
 }

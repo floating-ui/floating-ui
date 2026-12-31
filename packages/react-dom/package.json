@@ -77,7 +77,6 @@
     "@vitejs/plugin-react": "^4.3.4",
     "config": "workspace:*",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "use-isomorphic-layout-effect": "^1.2.1"
+    "react-dom": "^18.2.0"
   }
 }

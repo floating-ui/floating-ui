@@ -358,9 +358,6 @@ importers:
       react-dom:
         specifier: ^18.2.0
         version: 18.2.0(react@18.2.0)
-      use-isomorphic-layout-effect:
-        specifier: ^1.2.1
-        version: 1.2.1(@types/react@18.3.19)(react@18.2.0)
 
   packages/react-native:
     dependencies:

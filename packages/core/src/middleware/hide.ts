@@ -1,21 +1,9 @@
-import type {Rect, SideObject} from '@floating-ui/utils';
-import {evaluate, sides} from '@floating-ui/utils';
+import type {SideObject} from '@floating-ui/utils';
+import {evaluate, getSideAxis, sides} from '@floating-ui/utils';
 
+import {axisProps} from '../constants';
 import type {DetectOverflowOptions} from '../detectOverflow';
 import type {Derivable, Middleware} from '../types';
-
-function getSideOffsets(overflow: SideObject, rect: Rect) {
-  return {
-    top: overflow.top - rect.height,
-    right: overflow.right - rect.width,
-    bottom: overflow.bottom - rect.height,
-    left: overflow.left - rect.width,
-  };
-}
-
-function isAnySideFullyClipped(overflow: SideObject) {
-  return sides.some((side) => overflow[side] >= 0);
-}
 
 export interface HideOptions extends DetectOverflowOptions {
   /**
@@ -47,15 +35,17 @@ export const hide = (
       ...detectOverflowOptions,
       ...(escaped ? {altBoundary: true} : {elementContext: 'reference'}),
     });
-    const offsets = getSideOffsets(
-      overflow,
-      escaped ? rects.floating : rects.reference,
-    );
+    const rect = escaped ? rects.floating : rects.reference;
+    const offsets = {} as SideObject;
+
+    sides.forEach((side) => {
+      offsets[side] = overflow[side] - rect[axisProps[getSideAxis(side)][0]];
+    });
 
     return {
       data: {
         [`${strategy}Offsets`]: offsets,
-        [strategy]: isAnySideFullyClipped(offsets),
+        [strategy]: sides.some((side) => offsets[side] >= 0),
       },
     };
   },

@@ -91,24 +91,15 @@ export function getAlignmentSides(
   rects: ElementRects,
   rtl = false,
 ): [Side, Side] {
-  const alignment = getAlignment(placement);
-  const alignmentAxis = getAlignmentAxis(placement);
-  const length = getAxisLength(alignmentAxis);
+  const length = getSideAxis(placement) === 'y' ? 'width' : 'height';
 
-  let mainAlignmentSide: Side =
-    alignmentAxis === 'x'
-      ? alignment === (rtl ? 'end' : 'start')
-        ? 'right'
-        : 'left'
-      : alignment === 'start'
-        ? 'bottom'
-        : 'top';
-
-  if (rects.reference[length] > rects.floating[length]) {
-    mainAlignmentSide = getOppositePlacement(mainAlignmentSide);
-  }
-
-  return [mainAlignmentSide, getOppositePlacement(mainAlignmentSide)];
+  // The floating element extends past the reference on the side opposite to the
+  // aligned edge, unless the reference is the larger of the two.
+  return getSideList(
+    placement,
+    (getAlignment(placement) === getStartAlignment(placement, rtl)) ===
+      rects.reference[length] > rects.floating[length],
+  );
 }
 
 export function getExpandedPlacements(placement: Placement): Array<Placement> {
@@ -124,21 +115,22 @@ export function getExpandedPlacements(placement: Placement): Array<Placement> {
 export function getOppositeAlignmentPlacement<T extends string>(
   placement: T,
 ): T {
-  return placement.includes('start')
-    ? (placement.replace('start', 'end') as T)
-    : (placement.replace('end', 'start') as T);
+  return placement.replace(/start|end/, (a) =>
+    a === 'end' ? 'start' : 'end',
+  ) as T;
 }
 
-function getSideList(
-  placement: Placement,
-  isStart: boolean,
-  rtl?: boolean,
-): Placement[] {
-  if (getSideAxis(placement) === 'y') {
-    return isStart !== !!rtl ? ['left', 'right'] : ['right', 'left'];
-  }
+// The alignment whose edge is at the left or top.
+function getStartAlignment(placement: Placement, rtl?: boolean): Alignment {
+  return rtl && getSideAxis(placement) === 'y' ? 'end' : 'start';
+}
 
-  return isStart ? ['top', 'bottom'] : ['bottom', 'top'];
+// The sides that run along the alignment axis of the placement.
+function getSideList(placement: Placement, isStart: boolean): [Side, Side] {
+  const isYAxis = getSideAxis(placement) === 'y';
+  const start = isYAxis ? 'left' : 'top';
+  const end = isYAxis ? 'right' : 'bottom';
+  return isStart ? [start, end] : [end, start];
 }
 
 export function getOppositeAxisPlacements(
@@ -148,7 +140,11 @@ export function getOppositeAxisPlacements(
   rtl?: boolean,
 ): Placement[] {
   const alignment = getAlignment(placement);
-  let list = getSideList(placement, direction === 'start', rtl);
+  let list: Placement[] = getSideList(
+    placement,
+    // `none` is the same as `end`.
+    (direction === 'start') === (getStartAlignment(placement, rtl) === 'start'),
+  );
 
   if (alignment) {
     list = list.map((side) => `${side}-${alignment}` as Placement);
@@ -163,24 +159,21 @@ export function getOppositeAxisPlacements(
 
 export function getOppositePlacement<T extends string>(placement: T): T {
   const side = getSide(placement as Placement);
-  return (oppositeSideMap[side] + placement.slice(side.length)) as T;
+  return placement.replace(side, oppositeSideMap[side]) as T;
 }
 
 export function expandPaddingObject(
   padding: Exclude<Padding, number>,
 ): SideObject {
-  return {
-    top: padding.top ?? 0,
-    right: padding.right ?? 0,
-    bottom: padding.bottom ?? 0,
-    left: padding.left ?? 0,
-  };
+  return getPaddingObject(padding);
 }
 
 export function getPaddingObject(padding: Padding): SideObject {
-  return typeof padding !== 'number'
-    ? expandPaddingObject(padding)
-    : {top: padding, right: padding, bottom: padding, left: padding};
+  const result = {} as SideObject;
+  for (const side of sides) {
+    result[side] = typeof padding === 'number' ? padding : padding[side] ?? 0;
+  }
+  return result;
 }
 
 export function rectToClientRect(rect: Rect): ClientRectObject {
