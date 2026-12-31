@@ -30,7 +30,12 @@ export const computePosition: ComputePosition = async (
   } = config;
 
   const platformWithDetectOverflow = (
-    platform.detectOverflow ? platform : {...platform, detectOverflow}
+    platform.detectOverflow
+      ? platform
+      : Object.create(Object.getPrototypeOf(platform), {
+          ...Object.getOwnPropertyDescriptors(platform),
+          detectOverflow: {value: detectOverflow, enumerable: true},
+        })
   ) as Platform & {detectOverflow: typeof detectOverflow};
   const rtl = await platform.isRTL?.(floating);
 

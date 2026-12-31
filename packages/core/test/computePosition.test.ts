@@ -1,4 +1,4 @@
-import {computePosition, detectOverflow} from '../src';
+import {computePosition, detectOverflow, shift} from '../src';
 import type {Platform} from '../src/types';
 
 const reference = {};
@@ -152,4 +152,27 @@ test('derives each axis of a non-uniform non-element scale independently', async
 
   // The y axis is unscaled, so its corrections must not inherit the x scale.
   expect(overflow).toEqual({top: -25, bottom: -25, left: -25, right: 25});
+});
+
+test('shift can use inherited platform methods with default detectOverflow', async () => {
+  class CustomPlatform {
+    getElementRects() {
+      return {reference: referenceRect, floating: floatingRect};
+    }
+    getDimensions() {
+      return floatingRect;
+    }
+    getClippingRect() {
+      return {x: 0, y: 0, width: 60, height: 200};
+    }
+  }
+
+  const platform = Object.freeze(new CustomPlatform());
+  const {x} = await computePosition(reference, floating, {
+    platform,
+    middleware: [shift()],
+  });
+
+  expect(x).toBe(10);
+  expect(platform).not.toHaveProperty('detectOverflow');
 });
