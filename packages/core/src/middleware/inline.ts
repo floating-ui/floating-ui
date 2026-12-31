@@ -101,14 +101,18 @@ export const inline = (
     const fallback = getBoundingRect(nativeClientRects);
 
     function getBoundingClientRect() {
-      // There are two rects and they are disjoined.
-      if (
-        clientRects.length === 2 &&
-        (clientRects[0].left > clientRects[1].right ||
-          clientRects[1].left > clientRects[0].right) &&
-        x != null &&
-        y != null
-      ) {
+      // There are two or more rects and each consecutive pair is disjoined.
+      const isDisjoined =
+        clientRects.length >= 2 &&
+        clientRects.every((rect, index) => {
+          if (index === 0) {
+            return true;
+          }
+          const prevRect = clientRects[index - 1];
+          return prevRect.left > rect.right || rect.left > prevRect.right;
+        });
+
+      if (isDisjoined && x != null && y != null) {
         // Find the first rect in which the point is fully inside.
         return (
           clientRects.find(
