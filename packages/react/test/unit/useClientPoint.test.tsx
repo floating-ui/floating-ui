@@ -293,3 +293,20 @@ test('removes window listener when cursor lands on floating element', async () =
 
   expectLocation({x: 500, y: 500});
 });
+
+test('keeps a `0` coordinate when the position is measured again', async () => {
+  const {rerender} = render(<App point={{x: 5, y: 5}} />);
+
+  screen.getByTestId('reference').getBoundingClientRect = () =>
+    new DOMRect(10, 20, 0, 0);
+
+  fireEvent.click(screen.getByRole('button'));
+  await act(async () => {});
+
+  rerender(<App point={{x: 0, y: 0}} />);
+  await act(async () => {});
+  rerender(<App point={{x: 0, y: 0}} />);
+  await act(async () => {});
+
+  expectLocation({x: 0, y: 0});
+});
