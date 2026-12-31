@@ -166,6 +166,10 @@ export function useFloating<RT extends ReferenceType = ReferenceType>(
 
   useInsertionEffect(() => {
     instance.options = positionOptions;
+    // External elements don't call the ref setters when removed. Clear them
+    // before callback refs attach and child layout effects can call update().
+    if (!reference) refs.reference.current = null;
+    if (!floating) refs.floating.current = null;
   });
 
   useLayoutEffect(instance.mount, [instance]);

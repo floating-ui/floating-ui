@@ -458,6 +458,37 @@ test('does not recompute on a config change while an external element is removed
   cleanup();
 });
 
+test.each(['reference', 'floating'] as const)(
+  'update skips a removed external %s until it returns',
+  async (key) => {
+    const elements = {
+      reference: document.createElement('button'),
+      floating: document.createElement('div'),
+    };
+    const measure = vi.spyOn(elements.reference, 'getBoundingClientRect');
+    const {result, rerender} = renderHook(
+      (show) =>
+        useFloating({
+          elements: show ? elements : {...elements, [key]: null},
+        }),
+      {initialProps: true},
+    );
+    await act(async () => {});
+    expect(measure).toHaveBeenCalled();
+    measure.mockClear();
+
+    rerender(false);
+    await act(async () => result.current.update());
+    expect(measure).not.toHaveBeenCalled();
+    expect(result.current.refs[key].current).toBeNull();
+
+    rerender(true);
+    await act(async () => {});
+    expect(measure).toHaveBeenCalled();
+    expect(result.current.refs[key].current).toBe(elements[key]);
+  },
+);
+
 test('a child calling `update` in a layout effect uses the latest config', async () => {
   function Child({update, step}: {update: () => void; step: number}) {
     React.useLayoutEffect(() => {
