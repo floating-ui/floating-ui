@@ -1,0 +1,70 @@
+import type {ReferenceElement} from '../types';
+import {computePosition} from './computePosition';
+import {trackPosition} from './trackPosition';
+import type {AnchorOptions, AnchorReturn} from './types';
+
+/**
+ * Positions the floating element next to its anchor, and keeps it there until
+ * it's stopped.
+ */
+export function anchor(
+  reference: ReferenceElement,
+  floating: HTMLElement,
+  options: AnchorOptions = {},
+): AnchorReturn {
+  const {style} = floating;
+  let isStopped = false;
+
+  function update() {
+    if (isStopped) {
+      return;
+    }
+
+    const arrow = options.arrow as HTMLElement | null | undefined;
+    style.position = options.positionMethod || 'absolute';
+    // An arrow in the flow would add to the measured size.
+    if (arrow) {
+      arrow.style.position = 'absolute';
+    }
+
+    const position = computePosition(reference, floating, options);
+    const {x, y, side, align, anchorHidden, arrowX, arrowY} = position;
+
+    // Unlike `transform`, leaves room for the element's own transform.
+    style.translate = `${x}px ${y}px`;
+    floating.setAttribute('data-side', side);
+    floating.setAttribute('data-align', align);
+    floating.toggleAttribute('data-anchor-hidden', anchorHidden);
+
+    if (arrow) {
+      arrow.style.left = arrowX == null ? '' : `${arrowX}px`;
+      arrow.style.top = arrowY == null ? '' : `${arrowY}px`;
+    }
+
+    options.onPosition?.(position);
+  }
+
+  // Undoes the browser's own placement of popovers and dialogs too.
+  style.inset = '0 auto auto 0';
+  style.margin = '0';
+
+  // Styles that use them are measured before their first values are known. The
+  // ones from an earlier call could pick the wrong side.
+  style.setProperty('--available-width', '100vw');
+  style.setProperty('--available-height', '100vh');
+
+  update();
+  const stopTracking = trackPosition(reference, floating, update);
+
+  return {
+    update,
+    setOptions(nextOptions) {
+      options = nextOptions;
+      update();
+    },
+    stop() {
+      isStopped = true;
+      stopTracking();
+    },
+  };
+}
