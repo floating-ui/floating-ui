@@ -472,6 +472,7 @@ export function useDismiss(
       });
 
       window.clearTimeout(compositionTimeout);
+      isComposingRef.current = false;
     };
   }, [
     dataRef,
