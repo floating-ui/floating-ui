@@ -59,9 +59,14 @@ export function isOverflowStyle({
   overflowX,
   overflowY,
   display,
+  contain,
 }: CSSStyleDeclaration): boolean {
   return (
-    /auto|scroll|overlay|hidden|clip/.test(overflow + overflowY + overflowX) &&
+    (/auto|scroll|overlay|hidden|clip/.test(overflow + overflowY + overflowX) ||
+      // Paint containment also clips, but has no effect on table rows and row
+      // groups. It does apply to table cells.
+      (/paint|strict|content/.test(contain) &&
+        !/^table-(row|header|footer)/.test(display))) &&
     !/^(inline|contents)$/.test(display)
   );
 }
