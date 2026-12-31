@@ -10,6 +10,7 @@ import {
 
 import {getCurrentCSSZoom} from './getCurrentCSSZoom';
 import {getPaddingBox} from './getPaddingBox';
+import {getStaticHTMLMargin} from './getStaticHTMLMargin';
 
 // The coordinate space `left`/`top` resolve in: `viewport = local * scale + xy`.
 // `bar` is the width of a left-side <html> scrollbar, which only the inverse
@@ -33,14 +34,15 @@ export function getOffsetSpace(
 
   const isFixed = strategy === 'fixed';
   const rect = html.getBoundingClientRect();
+  const margin = getStaticHTMLMargin(html);
 
   return {
     x: isFixed ? 0 : -html.scrollLeft,
-    y: isFixed ? 0 : rect.top,
+    y: isFixed ? 0 : rect.top - margin.y,
     // The coords resolve in the floating element's own CSS-zoom space.
     scale: createCoords(
       isElement(offsetParent) ? 1 : getCurrentCSSZoom(floating),
     ),
-    bar: rect.left + html.scrollLeft,
+    bar: rect.left + html.scrollLeft - margin.x,
   };
 }
