@@ -41,7 +41,7 @@
     "clean": "rimraf dist out-tsc anchor",
     "test": "vitest run",
     "test:watch": "vitest watch",
-    "test:browser": "TEST_ENV=browser vitest --browser anchor",
+    "test:browser": "TEST_ENV=browser vitest anchor",
     "build": "rollup -c",
     "build:api": "build-api --tsc tsconfig.lib.json --aec api-extractor.json --aec api-extractor.anchor.json",
     "publint": "publint",
