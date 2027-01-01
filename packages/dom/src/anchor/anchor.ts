@@ -28,25 +28,35 @@ export function anchor(
     }
 
     const position = computePosition(reference, floating, options);
-    const {x, y, side, align, anchorHidden, arrowX, arrowY} = position;
 
-    // Unlike `transform`, leaves room for the element's own transform.
-    style.translate = `${x}px ${y}px`;
-    floating.setAttribute('data-side', side);
-    floating.setAttribute('data-align', align);
-    floating.toggleAttribute('data-anchor-hidden', anchorHidden);
+    if (options.applyPosition) {
+      options.applyPosition(position);
+    } else {
+      const {x, y, side, align, anchorHidden, arrowX, arrowY} = position;
 
-    if (arrow) {
-      arrow.style.left = arrowX == null ? '' : `${arrowX}px`;
-      arrow.style.top = arrowY == null ? '' : `${arrowY}px`;
+      // Unlike `transform`, leaves room for the element's own transform.
+      style.translate = `${x}px ${y}px`;
+      floating.setAttribute('data-side', side);
+      floating.setAttribute('data-align', align);
+      floating.toggleAttribute('data-anchor-hidden', anchorHidden);
+
+      if (arrow) {
+        arrow.style.left = arrowX == null ? '' : `${arrowX}px`;
+        arrow.style.top = arrowY == null ? '' : `${arrowY}px`;
+      }
     }
 
     options.onPosition?.(position);
   }
 
-  // Undoes the browser's own placement of popovers and dialogs too.
-  style.inset = '0 auto auto 0';
-  style.margin = '0';
+  const track = () =>
+    trackPosition(reference, floating, update, options.trackAnchor);
+
+  if (!options.applyPosition) {
+    // Undoes the browser's own placement of popovers and dialogs too.
+    style.inset = '0 auto auto 0';
+    style.margin = '0';
+  }
 
   // Styles that use them are measured before their first values are known. The
   // ones from an earlier call could pick the wrong side.
@@ -54,13 +64,19 @@ export function anchor(
   style.setProperty('--available-height', '100vh');
 
   update();
-  const stopTracking = trackPosition(reference, floating, update);
+  let stopTracking = track();
 
   return {
     update,
     setOptions(nextOptions) {
+      const {trackAnchor = true} = options;
       options = nextOptions;
       update();
+
+      if (!isStopped && trackAnchor !== (options.trackAnchor ?? true)) {
+        stopTracking();
+        stopTracking = track();
+      }
     },
     stop() {
       isStopped = true;

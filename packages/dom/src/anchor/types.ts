@@ -43,8 +43,9 @@ export interface CollisionAvoidance {
   align?: 'flip' | 'shift' | 'none' | undefined;
   /**
    * Which perpendicular side to try first when neither the requested side nor
-   * its opposite fits. Only used when `side` is `'flip'`.
-   * @default 'end'
+   * its opposite fits. `'none'` tries neither. Only used when `side` is
+   * `'flip'`.
+   * @default 'none'
    */
   fallbackAxisSide?: 'start' | 'end' | 'none' | undefined;
 }
@@ -82,10 +83,17 @@ export interface AnchorOptions {
   collisionPadding?: Padding | undefined;
   collisionAvoidance?: CollisionAvoidance | undefined;
   /**
-   * Keep the floating element in view after its anchor scrolls out of view.
+   * Keep the floating element in view after its anchor scrolls out of view. It
+   * can cover the anchor when there isn't enough room.
    * @default false
    */
   sticky?: boolean | undefined;
+  /**
+   * Whether to follow the anchor as it scrolls, resizes or moves. When `false`,
+   * only resizing the window updates the position.
+   * @default true
+   */
+  trackAnchor?: boolean | undefined;
   /**
    * An element inside the floating element that points at the anchor.
    */
@@ -115,6 +123,12 @@ export interface AnchorOptions {
         side: PhysicalSide,
       ) => ClientRectObject | null | undefined)
     | undefined;
+  /**
+   * Places the floating element and its arrow, instead of the `translate`,
+   * `inset`, `margin`, attributes and arrow styles that are set by default.
+   * The `position` and the CSS variables are still set.
+   */
+  applyPosition?: ((position: PositionResult) => void) | undefined;
   /**
    * Called after each time the floating element is positioned, including before
    * `anchor()` returns.

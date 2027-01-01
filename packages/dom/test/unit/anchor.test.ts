@@ -74,6 +74,27 @@ test('stops updating by hand too', () => {
   expect(onPosition).toHaveBeenCalledTimes(2);
 });
 
+test('applyPosition replaces the styles and attributes', () => {
+  const applyPosition = vi.fn();
+  const onPosition = vi.fn();
+  const arrow = document.createElement('div');
+  floating.append(arrow);
+  floating.style.margin = '3px';
+  start({applyPosition, onPosition, arrow});
+
+  expect(applyPosition).toHaveBeenCalledTimes(1);
+  expect(applyPosition.mock.calls[0]).toEqual(onPosition.mock.calls[0]);
+  expect(applyPosition.mock.invocationCallOrder[0]).toBeLessThan(
+    onPosition.mock.invocationCallOrder[0],
+  );
+  expect(floating.style.position).toBe('absolute');
+  expect(floating.style.margin).toBe('3px');
+  expect(floating.style.translate || '').toBe('');
+  expect(floating.style.left).toBe('');
+  expect(floating.hasAttribute('data-side')).toBe(false);
+  expect(arrow.style.left).toBe('');
+});
+
 test('update can be an event listener', () => {
   const onPosition = vi.fn();
   start({onPosition, align: 'end'});
@@ -244,7 +265,11 @@ describe.runIf(inBrowser)('layout', () => {
     const arrow = document.createElement('div');
     arrow.style.cssText = 'width: 10px; height: 10px;';
     floating.append(arrow);
-    start({arrow, side: 'top'});
+    start({
+      arrow,
+      side: 'top',
+      collisionAvoidance: {fallbackAxisSide: 'end'},
+    });
     expect([arrow.style.left, arrow.style.top]).toEqual(['25px', '']);
 
     // Too close to the top and bottom, so it moves to the side.
@@ -263,6 +288,29 @@ describe.runIf(inBrowser)('layout', () => {
       expect(f.top).toBe(a.bottom);
     });
     expect(getRects()[0].top).toBe(150);
+  });
+
+  test('trackAnchor can be turned off and on again', async () => {
+    start({trackAnchor: false});
+    await nextFrames();
+    const {top} = getRects()[1];
+    reference.style.top = '150px';
+    await nextFrames();
+    expect(getRects()[1].top).toBe(top);
+
+    window.dispatchEvent(new Event('resize'));
+    await Promise.resolve();
+    expect(getRects()[1].top).toBe(170);
+
+    setOptions({});
+    reference.style.top = '180px';
+    await vi.waitFor(() => expect(getRects()[1].top).toBe(200));
+
+    setOptions({trackAnchor: false});
+    await nextFrames();
+    reference.style.top = '150px';
+    await nextFrames();
+    expect(getRects()[1].top).toBe(200);
   });
 
   test('marks an anchor that is scrolled out of view', async () => {

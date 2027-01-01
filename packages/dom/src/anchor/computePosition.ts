@@ -103,9 +103,13 @@ function getAncestors(element: Element, position: string) {
 /**
  * The area an element is visible in, in client coordinates.
  */
-function getClip(element: Element, clippers: Array<Element | Rect>) {
+function getClip(
+  element: Element,
+  clippers: Array<Element | Rect>,
+  rootBoundary?: 'layoutViewport',
+) {
   const visualOffsets = getVisualOffsets(getWindow(element));
-  const viewport = getViewportRect(element, 'absolute');
+  const viewport = getViewportRect(element, 'absolute', rootBoundary);
   let left = viewport.x;
   let top = viewport.y;
   let right = left + viewport.width;
@@ -154,7 +158,7 @@ export function computePosition(
     collisionAvoidance: {
       side: avoidSide = 'flip',
       align: avoidAlign = 'flip',
-      fallbackAxisSide = 'end',
+      fallbackAxisSide = 'none',
     } = {},
     sticky,
     arrow,
@@ -195,6 +199,7 @@ export function computePosition(
   let originY!: number;
   let scale!: {x: number; y: number};
   let clip!: ReturnType<typeof getClip>;
+  let shiftClip!: typeof clip;
   let clientRect!: ClientRectObject;
   let dimensions!: Dimensions;
   // The anchor's rect in client coordinates, and in that space.
@@ -251,6 +256,8 @@ export function computePosition(
     }
 
     clip = getClip(floating, boundary);
+    // Pinch zoom and on-screen keyboards shouldn't move it around.
+    shiftClip = getClip(floating, boundary, 'layoutViewport');
     clientRect = reference.getBoundingClientRect() as ClientRectObject;
     dimensions = getCssDimensions(floating);
   }
@@ -359,7 +366,7 @@ export function computePosition(
   }
 
   function shift() {
-    const overflow = getOverflow(clip);
+    const overflow = getOverflow(shiftClip);
     const {x, y} = position;
 
     (['x', 'y'] as const).forEach((shiftAxis) => {

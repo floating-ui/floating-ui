@@ -141,15 +141,12 @@ use the same name.
 
 ## Dropdown menu
 
-A long menu usually works better below or above its button than
-beside it. Turn off the perpendicular sides and let the menu
-scroll when it's taller than the available space:
+Let a long menu scroll when it's taller than the available space:
 
 ```js
 const {stop} = anchor(button, menu, {
   align: 'start',
   sideOffset: 4,
-  collisionAvoidance: {fallbackAxisSide: 'none'},
 });
 ```
 
@@ -198,12 +195,14 @@ anchor(button, tooltip, {arrow: arrowElement, sideOffset: 8});
 | `collisionPadding`   | `5`                    | Space to keep from the edges of the boundary. A number, or an object with a number per side, where missing sides are `0` |
 | `collisionBoundary`  | `'clipping-ancestors'` | An element, an array of elements or a rect to stay inside                                                                |
 | `collisionAvoidance` | See below              | What to do when the floating element doesn't fit                                                                         |
-| `sticky`             | `false`                | Stay in view after the anchor scrolls out of view                                                                        |
+| `sticky`             | `false`                | Stay in view after the anchor scrolls out of view. It can cover the anchor when there isn't enough room                  |
+| `trackAnchor`        | `true`                 | Follow the anchor as it scrolls, resizes or moves. When `false`, only a window resize updates the position               |
 | `arrow`              |                        | An element inside the floating element                                                                                   |
 | `arrowPadding`       | `5`                    | Space to keep between the arrow and the corners                                                                          |
 | `positionMethod`     | `'absolute'`           | `'absolute'` or `'fixed'`                                                                                                |
 | `direction`          | From CSS               | The direction that `'inline-start'` and `'inline-end'` resolve to                                                        |
 | `getAnchorRect`      |                        | A function of `(reference, side)` that returns a rect to use instead of the anchor's                                     |
+| `applyPosition`      |                        | [Places the element](#applyposition) instead of the default styles and attributes                                        |
 | `onPosition`         |                        | Called with the [result](#onposition) after each update                                                                  |
 
 ### collisionAvoidance
@@ -213,7 +212,7 @@ anchor(button, menu, {
   collisionAvoidance: {
     side: 'flip', // or 'shift', 'none'
     align: 'flip', // or 'shift', 'none'
-    fallbackAxisSide: 'end', // or 'start', 'none'
+    fallbackAxisSide: 'none', // or 'start', 'end'
   },
 });
 ```
@@ -223,12 +222,30 @@ anchor(button, menu, {
 - `align`: swap `start` and `end`, move into view, or do nothing.
   `'flip'` works like `'shift'` when `side` is `'shift'`.
 - `fallbackAxisSide`: which perpendicular side to try first when
-  neither the side nor its opposite fits. Only used when `side`
-  is `'flip'`.
+  neither the side nor its opposite fits. `'none'` tries neither,
+  which suits menus and selects. `'end'` can help a popover
+  that's too tall to fit above or below. Only used when `side` is
+  `'flip'`.
 
 `side` and `align` work separately. With only `side: 'none'`, the
 alignment still flips, so pass `align: 'none'` as well to keep
 both.
+
+### applyPosition
+
+Called with the [result](#onposition) to place the floating
+element yourself. `anchor(){:js}` then only sets `position` and
+the CSS variables, not `translate`, `inset`, `margin`, the
+attributes or the styles of the arrow:
+
+```js
+anchor(button, menu, {
+  applyPosition({x, y}) {
+    menu.style.left = `${x}px`;
+    menu.style.top = `${y}px`;
+  },
+});
+```
 
 ### onPosition
 

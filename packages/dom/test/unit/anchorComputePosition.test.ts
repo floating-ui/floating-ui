@@ -27,6 +27,7 @@ describe('computePosition', () => {
     document.body.removeAttribute('style');
     window.scrollTo?.(0, 0);
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   function compute(
@@ -37,7 +38,6 @@ describe('computePosition', () => {
     return computePosition(anchor, floating, {
       side,
       align,
-      collisionAvoidance: {fallbackAxisSide: 'none'},
       ...options,
     });
   }
@@ -111,10 +111,7 @@ describe('computePosition', () => {
             ...options,
             collisionBoundary: new DOMRect(0, 0, 500, 60),
             collisionPadding: 0,
-            collisionAvoidance: {
-              align: alignAvoidance,
-              fallbackAxisSide: 'none',
-            },
+            collisionAvoidance: {align: alignAvoidance},
           }).align,
         ).toBe('start');
       },
@@ -468,6 +465,33 @@ describe('computePosition', () => {
       });
     });
 
+    test('moves into the layout viewport while pinch-zoomed', () => {
+      // Zoomed in and panned 40px to the right.
+      vi.stubGlobal(
+        'visualViewport',
+        Object.assign(new EventTarget(), {
+          width: 300,
+          height: 300,
+          offsetLeft: 40,
+          offsetTop: 0,
+          scale: 2,
+        }),
+      );
+      anchor.style.left = '0';
+      anchor.style.top = '100px';
+
+      expect(
+        compute('bottom', 'start', {
+          collisionAvoidance: {side: 'none', align: 'shift'},
+          sticky: true,
+        }).x,
+      ).toBe(5);
+      // The space that's visible.
+      expect(floating.style.getPropertyValue('--available-height')).toBe(
+        '290px',
+      );
+    });
+
     test('leaves with its anchor unless it is sticky', () => {
       anchor.style.left = '-200px';
 
@@ -495,6 +519,7 @@ describe('computePosition', () => {
       {fallbackAxisSide: 'start', side: 'left'},
       {fallbackAxisSide: 'end', side: 'right'},
       {fallbackAxisSide: 'none', side: 'bottom'},
+      {fallbackAxisSide: undefined, side: 'bottom'},
     ] as const)(
       'falls back to $side with fallbackAxisSide: $fallbackAxisSide',
       ({fallbackAxisSide, side}) => {

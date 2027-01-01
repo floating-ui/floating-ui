@@ -39,6 +39,7 @@ export function Anchor() {
         side,
         align,
         sideOffset: 10,
+        collisionAvoidance: {fallbackAxisSide: 'end'},
         arrow: arrowRef.current,
       }).stop,
     [side, align, rtl],
@@ -55,8 +56,8 @@ export function Anchor() {
     <>
       <h1>Anchor</h1>
       <p>
-        <code>@floating-ui/dom/anchor</code> with only a side, an alignment, an
-        offset and an arrow.
+        <code>@floating-ui/dom/anchor</code> with a side, an alignment, an
+        offset, an arrow and a fallback to the perpendicular sides.
       </p>
       <style>{`
         .anchor-floating {

@@ -52,6 +52,28 @@ async function scrollTo(top: number) {
   await nextFrame();
 }
 
+test('uses the latest applyPosition without recomputing', async () => {
+  const reference = {getBoundingClientRect: vi.fn(() => new DOMRect())};
+  const floating = document.body.appendChild(document.createElement('div'));
+  const first = vi.fn();
+  const second = vi.fn();
+  const {rerender, result} = renderHook(
+    ({applyPosition}) => useAnchor(reference, floating, {applyPosition}),
+    {initialProps: {applyPosition: first}},
+  );
+  expect(first).toHaveBeenCalled();
+  expect(floating.hasAttribute('data-side')).toBe(false);
+  reference.getBoundingClientRect.mockClear();
+
+  rerender({applyPosition: second});
+  expect(reference.getBoundingClientRect).not.toHaveBeenCalled();
+
+  first.mockClear();
+  await act(async () => result.current.update());
+  expect(second).toHaveBeenCalled();
+  expect(first).not.toHaveBeenCalled();
+});
+
 interface PopupProps {
   /** Replaces the anchor element. */
   reference?: VirtualElement | undefined;
@@ -85,7 +107,7 @@ function Popup({
     ...options,
     arrow: arrowElement,
   });
-  const {floatingStyles, side, anchorHidden} = result;
+  const {initialStyles, side, anchorHidden} = result;
 
   return (
     <>
@@ -123,7 +145,7 @@ function Popup({
           width: 60,
           height: 40,
           display: hidden ? 'none' : undefined,
-          ...floatingStyles,
+          ...initialStyles,
           ...popupStyle,
         }}
       >
@@ -157,7 +179,7 @@ test('returns the requested placement and the fixed styles at first', () => {
     anchorHidden: false,
     arrowUncentered: false,
   });
-  expect(result.current.floatingStyles).toEqual({
+  expect(result.current.initialStyles).toEqual({
     position: 'absolute',
     inset: '0 auto auto 0',
     margin: 0,
@@ -165,10 +187,10 @@ test('returns the requested placement and the fixed styles at first', () => {
     '--available-height': '100vh',
   });
 
-  const {update, floatingStyles} = result.current;
+  const {update, initialStyles} = result.current;
   rerender({side: 'top'});
   expect(result.current.update).toBe(update);
-  expect(result.current.floatingStyles).toBe(floatingStyles);
+  expect(result.current.initialStyles).toBe(initialStyles);
 });
 
 test('renders on the server and hydrates without a mismatch', async () => {
@@ -340,7 +362,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
       const [reference, setReference] = React.useState<Element | null>(null);
       const [popup, setPopup] = React.useState<HTMLElement | null>(null);
       const [element, setElement] = React.useState<Element | null>(null);
-      const {floatingStyles} = useAnchor(reference, popup, {
+      const {initialStyles} = useAnchor(reference, popup, {
         align: 'start',
         arrow: element,
       });
@@ -353,7 +375,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
           <div
             id="popup"
             ref={setPopup}
-            style={{width: 100, height: 40, ...floatingStyles}}
+            style={{width: 100, height: 40, ...initialStyles}}
           >
             {['first', 'second'].map((id) => (
               <div
@@ -422,7 +444,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
       const [reference, setReference] = React.useState<Element | null>(null);
       const [popup, setPopup] = React.useState<HTMLElement | null>(null);
       const [arrow, setArrow] = React.useState<Element | null>(null);
-      const {floatingStyles, side} = useAnchor(reference, popup, {
+      const {initialStyles, side} = useAnchor(reference, popup, {
         align: 'start',
         arrow,
         onPosition,
@@ -443,7 +465,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
           <div
             id="popup"
             ref={setPopup}
-            style={{width: 60, height: 40, ...floatingStyles}}
+            style={{width: 60, height: 40, ...initialStyles}}
           >
             {side === 'top' && (
               <div ref={setArrow} style={{width: 10, height: 10}} />
@@ -467,13 +489,49 @@ describe.skipIf(!inBrowser)('in a browser', () => {
     expect(onPosition.mock.lastCall![0]).toMatchObject({x: rect.x, y: rect.y});
   });
 
+  test('onPosition is called once for a flip that recomputes the same position', async () => {
+    const onPosition = vi.fn<(position: PositionResult) => void>();
+    function App() {
+      const [reference, setReference] = React.useState<Element | null>(null);
+      const [popup, setPopup] = React.useState<HTMLElement | null>(null);
+      const {initialStyles} = useAnchor(reference, popup, {
+        sideOffset: () => 4,
+        onPosition,
+      });
+      return (
+        <>
+          <div
+            id="anchor"
+            ref={setReference}
+            style={{position: 'absolute', top: 100, width: 8, height: 20}}
+          />
+          <div
+            id="popup"
+            ref={setPopup}
+            style={{width: 60, height: 40, ...initialStyles}}
+          />
+        </>
+      );
+    }
+    render(<App />);
+    await nextFrames(3);
+    onPosition.mockClear();
+
+    $('anchor').style.top = `${window.innerHeight - 30}px`;
+    window.dispatchEvent(new Event('resize'));
+    await Promise.resolve();
+    expect($('popup').dataset.side).toBe('top');
+    expect(onPosition).toHaveBeenCalledTimes(1);
+    expect(onPosition.mock.lastCall![0].side).toBe('top');
+  });
+
   test("onPosition isn't called when a flip closes the popup", async () => {
     const onPosition = vi.fn();
     function App() {
       const [popup, setPopup] = React.useState<HTMLElement | null>(null);
       const [reference, setReference] = React.useState<Element | null>(null);
       const [open, setOpen] = React.useState(true);
-      const {floatingStyles, side} = useAnchor(reference, popup, {
+      const {initialStyles, side} = useAnchor(reference, popup, {
         enabled: open,
         onPosition,
       });
@@ -487,7 +545,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
             ref={setReference}
             style={{position: 'absolute', top: 100, width: 8, height: 20}}
           />
-          <div ref={setPopup} style={{height: 40, ...floatingStyles}}>
+          <div ref={setPopup} style={{height: 40, ...initialStyles}}>
             {String(open)}
           </div>
         </>
@@ -525,7 +583,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
         const [open, setOpenState] = React.useState(true);
         const [anchor, setAnchor] = React.useState<HTMLElement | null>(null);
         const [popup, setPopup] = React.useState<HTMLElement | null>(null);
-        const {floatingStyles, anchorHidden} = useAnchor(anchor, popup, {
+        const {initialStyles, anchorHidden} = useAnchor(anchor, popup, {
           enabled: open,
         });
         setOpen = setOpenState;
@@ -546,7 +604,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
                 id="popup"
                 ref={setPopup}
                 data-open={open}
-                style={{...floatingStyles, display: open ? 'block' : 'none'}}
+                style={{...initialStyles, display: open ? 'block' : 'none'}}
               />
             )}
           </>
@@ -776,7 +834,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
     };
     function App({top}: {top: number}) {
       const [popup, setPopup] = React.useState<HTMLElement | null>(null);
-      const {side, floatingStyles, update} = useAnchor(reference, popup, {
+      const {side, initialStyles, update} = useAnchor(reference, popup, {
         side: 'top',
       });
       React.useLayoutEffect(() => {
@@ -788,7 +846,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
           id="popup"
           ref={setPopup}
           data-rendered-side={side}
-          style={{...floatingStyles, width: 10, height: 10}}
+          style={{...initialStyles, width: 10, height: 10}}
         />
       );
     }
@@ -802,7 +860,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
     expect(error).not.toHaveBeenCalled();
   });
 
-  describe('without floatingStyles', () => {
+  describe('without initialStyles', () => {
     interface PlainProps {
       open?: boolean;
       left?: number;
@@ -889,7 +947,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
       const [a, setA] = React.useState<HTMLElement | null>(null);
       const [b, setB] = React.useState<HTMLElement | null>(null);
       const [popup, setPopup] = React.useState<HTMLElement | null>(null);
-      const {floatingStyles} = useAnchor(anchorId && {a, b}[anchorId], popup);
+      const {initialStyles} = useAnchor(anchorId && {a, b}[anchorId], popup);
       const box = (left: number, top: number): React.CSSProperties => ({
         position: 'absolute',
         left,
@@ -909,7 +967,7 @@ describe.skipIf(!inBrowser)('in a browser', () => {
           <div
             id="popup"
             ref={setPopup}
-            style={{...floatingStyles, width: 40, height: 40}}
+            style={{...initialStyles, width: 40, height: 40}}
           />
         </>
       );

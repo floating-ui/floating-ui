@@ -27,6 +27,12 @@ export interface UseAnchorOptions extends AnchorOptions {
    */
   enabled?: boolean | undefined;
   /**
+   * Places the floating element and its arrow yourself, before the hook
+   * renders. Don't use `initialStyles` with it. A new function doesn't
+   * recompute the position.
+   */
+  applyPosition?: ((position: PositionResult) => void) | undefined;
+  /**
    * Called each time the position is computed, unless a render computed the same
    * one again. A new function doesn't recompute it.
    */
@@ -35,11 +41,11 @@ export interface UseAnchorOptions extends AnchorOptions {
 
 export interface UseAnchorReturn {
   /**
-   * The styles that don't depend on the position. The hook sets `translate`
-   * and the `data-side`, `data-align` and `data-anchor-hidden` attributes on
-   * the element itself.
+   * The styles to render until the first position. They never have the
+   * coordinates, and can stay on afterwards: the hook sets `translate` and the
+   * `data-side`, `data-align` and `data-anchor-hidden` attributes itself.
    */
-  floatingStyles: React.CSSProperties;
+  initialStyles: React.CSSProperties;
   /**
    * The side after avoiding collisions. The requested one before the first
    * position, and the last one while closed.
@@ -72,7 +78,7 @@ export function useAnchor(
   floating: HTMLElement | null | undefined,
   options: UseAnchorOptions = {},
 ): UseAnchorReturn {
-  const {enabled = true, onPosition, ...anchorOptions} = options;
+  const {enabled = true, onPosition, applyPosition, ...anchorOptions} = options;
   const {positionMethod = 'absolute'} = anchorOptions;
   const isActive = !!(enabled && reference && floating);
 
@@ -85,8 +91,10 @@ export function useAnchor(
   const renderedRef = React.useRef(rendered);
 
   const onPositionRef = React.useRef(onPosition);
+  const applyPositionRef = React.useRef(applyPosition);
   useInsertionEffect(() => {
     onPositionRef.current = onPosition;
+    applyPositionRef.current = applyPosition;
   });
   // Set while the elements are tracked.
   const anchorRef = React.useRef<AnchorReturn | null>(null);
@@ -111,7 +119,10 @@ export function useAnchor(
     // function in the options recomputes the position each time.
     const isRepeated =
       isInEffectRef.current && isEqual(positionRef.current, position);
-    positionRef.current = position;
+    // The call that rendered still has to report a repeated one.
+    if (!isRepeated) {
+      positionRef.current = position;
+    }
     const {side, align, anchorHidden, arrowUncentered} = position;
     render({side, align, anchorHidden, arrowUncentered});
 
@@ -152,7 +163,12 @@ export function useAnchor(
       return;
     }
 
-    const nextOptions = {...anchorOptions, onPosition: handlePosition};
+    const nextOptions: AnchorOptions = {
+      ...anchorOptions,
+      onPosition: handlePosition,
+      applyPosition:
+        applyPosition && ((position) => applyPositionRef.current?.(position)),
+    };
     currentOptionsRef.current = anchorOptions;
     isInEffectRef.current = true;
     if (instance) {
@@ -168,7 +184,7 @@ export function useAnchor(
     queueMicrotask(() => anchorRef.current?.update());
   }, []);
 
-  const floatingStyles = React.useMemo(
+  const initialStyles = React.useMemo(
     () =>
       ({
         position: positionMethod,
@@ -183,8 +199,8 @@ export function useAnchor(
   );
 
   return React.useMemo(
-    () => ({...rendered, floatingStyles, update}),
-    [rendered, floatingStyles, update],
+    () => ({...rendered, initialStyles, update}),
+    [rendered, initialStyles, update],
   );
 }
 

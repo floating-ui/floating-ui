@@ -12,11 +12,13 @@ import {unwrapElement} from '../utils/unwrapElement';
 /**
  * Calls `update` in a microtask after the anchor or the floating element may
  * have moved or resized, once for everything that changes in the same task.
+ * Without `trackAnchor`, only after the window resizes.
  */
 export function trackPosition(
   reference: ReferenceElement,
   floating: HTMLElement,
   update: () => void,
+  trackAnchor = true,
 ): () => void {
   const anchor: Element | undefined = unwrapElement(reference);
   const targets = new Set<EventTarget>();
@@ -46,13 +48,21 @@ export function trackPosition(
     }
   });
 
-  return trackElements(anchor, floating, targets, () => {
-    if (!isPending) {
-      isPending = true;
-      queueMicrotask(() => {
-        isPending = false;
-        update();
-      });
-    }
-  });
+  return trackElements(
+    anchor,
+    floating,
+    targets,
+    () => {
+      if (!isPending) {
+        isPending = true;
+        queueMicrotask(() => {
+          isPending = false;
+          update();
+        });
+      }
+    },
+    trackAnchor
+      ? {}
+      : {ancestorScroll: false, elementResize: false, layoutShift: false},
+  );
 }
