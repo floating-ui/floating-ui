@@ -366,12 +366,14 @@ export function computePosition(
   }
 
   function shift() {
-    const overflow = getOverflow(shiftClip);
     const {x, y} = position;
 
     (['x', 'y'] as const).forEach((shiftAxis) => {
       const [start, end, length] = AXES[shiftAxis];
       const isSideAxis = shiftAxis === sideAxis;
+      // An on-screen keyboard can pan the visible area away from the layout
+      // viewport's edge, which would hide a sticky popup.
+      const overflow = getOverflow(sticky && isSideAxis ? clip : shiftClip);
       let coord = position[shiftAxis];
 
       if (isSideAxis ? crossShift : shiftsAlign) {

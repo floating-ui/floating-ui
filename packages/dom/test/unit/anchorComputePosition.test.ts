@@ -492,6 +492,28 @@ describe('computePosition', () => {
       );
     });
 
+    test('stays in the visible area when sticky while a keyboard is open', () => {
+      // The keyboard covers the bottom, and the page is panned 200px down.
+      vi.stubGlobal(
+        'visualViewport',
+        Object.assign(new EventTarget(), {
+          width: document.documentElement.clientWidth,
+          height: 300,
+          offsetLeft: 0,
+          offsetTop: 200,
+          scale: 1,
+        }),
+      );
+      anchor.style.top = '-200px';
+      const collisionAvoidance = {side: 'none'} as const;
+
+      expect(
+        compute('bottom', 'start', {collisionAvoidance, sticky: true}).y,
+      ).toBe(205);
+      // Only moves with its anchor.
+      expect(compute('bottom', 'start', {collisionAvoidance}).y).toBe(-180);
+    });
+
     test('leaves with its anchor unless it is sticky', () => {
       anchor.style.left = '-200px';
 
