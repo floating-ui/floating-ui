@@ -151,8 +151,9 @@ export function useAnchor(
           arrowUncentered: false,
         });
         // Old coordinates could overflow the page when it opens again, which
-        // makes mobile browsers zoom out.
-        if (floating) {
+        // makes mobile browsers zoom out. One that only lost its anchor can still
+        // be visible, so it stays.
+        if (!enabled && floating) {
           floating.style.position = 'fixed';
           if (!applyPositionRef.current) {
             floating.style.translate = '';
@@ -168,7 +169,7 @@ export function useAnchor(
       anchorRef.current = null;
       positionRef.current = null;
     };
-  }, [isActive, reference, floating]);
+  }, [isActive, enabled, reference, floating]);
 
   // After the effect above, which stops tracking the previous elements.
   useLayoutEffect(() => {

@@ -965,11 +965,19 @@ describe.skipIf(!inBrowser)('in a browser', () => {
   });
 
   describe('elements', () => {
-    function Swap({anchorId}: {anchorId: 'a' | 'b' | null}) {
+    function Swap({
+      anchorId,
+      enabled,
+    }: {
+      anchorId: 'a' | 'b' | null;
+      enabled?: boolean;
+    }) {
       const [a, setA] = React.useState<HTMLElement | null>(null);
       const [b, setB] = React.useState<HTMLElement | null>(null);
       const [popup, setPopup] = React.useState<HTMLElement | null>(null);
-      const {initialStyles} = useAnchor(anchorId && {a, b}[anchorId], popup);
+      const {initialStyles} = useAnchor(anchorId && {a, b}[anchorId], popup, {
+        enabled,
+      });
       const box = (left: number, top: number): React.CSSProperties => ({
         position: 'absolute',
         left,
@@ -1006,11 +1014,14 @@ describe.skipIf(!inBrowser)('in a browser', () => {
       await scrollTo(30);
       expectBelow('b');
 
+      const {x, y} = $('popup').getBoundingClientRect();
       rerender(<Swap anchorId={null} />);
-      const {translate} = $('popup').style;
       await scrollTo(60);
       await nextFrames(3);
-      expect($('popup').style.translate).toBe(translate);
+      expect($('popup').getBoundingClientRect()).toMatchObject({x, y});
+
+      rerender(<Swap anchorId={null} enabled={false} />);
+      expect($('popup').getBoundingClientRect()).toMatchObject({x: 0, y: 0});
     });
 
     test('a virtual anchor moves with update()', async () => {
