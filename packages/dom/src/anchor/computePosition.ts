@@ -372,8 +372,11 @@ export function computePosition(
       const [start, end, length] = AXES[shiftAxis];
       const isSideAxis = shiftAxis === sideAxis;
       // An on-screen keyboard can pan the visible area away from the layout
-      // viewport's edge, which would hide a sticky popup.
-      const overflow = getOverflow(sticky && isSideAxis ? clip : shiftClip);
+      // viewport's edge, which would hide a sticky popup. One that never flips,
+      // such as a context menu, stays put while pinch zooming instead.
+      const overflow = getOverflow(
+        sticky && flipsSide && isSideAxis ? clip : shiftClip,
+      );
       let coord = position[shiftAxis];
 
       if (isSideAxis ? crossShift : shiftsAlign) {

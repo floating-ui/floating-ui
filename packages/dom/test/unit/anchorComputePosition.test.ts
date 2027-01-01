@@ -505,13 +505,17 @@ describe('computePosition', () => {
         }),
       );
       anchor.style.top = '-200px';
-      const collisionAvoidance = {side: 'none'} as const;
 
-      expect(
-        compute('bottom', 'start', {collisionAvoidance, sticky: true}).y,
-      ).toBe(205);
+      expect(compute('bottom', 'start', {sticky: true}).y).toBe(205);
       // Only moves with its anchor.
-      expect(compute('bottom', 'start', {collisionAvoidance}).y).toBe(-180);
+      expect(compute('bottom', 'start').y).toBe(-180);
+      // Stays at the edge of the layout viewport when it can't flip.
+      expect(
+        compute('bottom', 'start', {
+          collisionAvoidance: {side: 'none'},
+          sticky: true,
+        }).y,
+      ).toBe(5);
     });
 
     test('leaves with its anchor unless it is sticky', () => {
