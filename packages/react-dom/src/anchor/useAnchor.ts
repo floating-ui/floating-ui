@@ -47,8 +47,8 @@ export interface UseAnchorReturn {
    */
   initialStyles: React.CSSProperties;
   /**
-   * The side after avoiding collisions. The requested one before the first
-   * position, and the last one while closed.
+   * The side after avoiding collisions. Before the first position, logical
+   * sides assume LTR. While closed, the last side is kept.
    */
   side: PhysicalSide;
   align: Align;
@@ -90,7 +90,8 @@ export function useAnchor(
   floating: HTMLElement | null | undefined,
   options: UseAnchorOptions = {},
 ): UseAnchorReturn {
-  const {enabled = true, onPosition, applyPosition, ...anchorOptions} = options;
+  const {enabled = true, onPosition, ...anchorOptions} = options;
+  const {applyPosition, collisionBoundary} = anchorOptions;
   const isActive = !!(enabled && reference && floating);
 
   // `null` until the first position.
@@ -103,6 +104,23 @@ export function useAnchor(
     onPositionRef.current = onPosition;
     applyPositionRef.current = applyPosition;
   });
+  // Compare whether custom placement is enabled, independently of callback identity.
+  const apply = React.useCallback((position: PositionResult) => {
+    applyPositionRef.current?.(position);
+  }, []);
+  anchorOptions.applyPosition = applyPosition && apply;
+
+  // Snapshot the values for comparison, including getters and mutable DOMRects.
+  if (
+    collisionBoundary &&
+    typeof collisionBoundary === 'object' &&
+    'width' in collisionBoundary &&
+    !('nodeType' in collisionBoundary)
+  ) {
+    const {x, y, width, height} = collisionBoundary;
+    anchorOptions.collisionBoundary = {x, y, width, height};
+  }
+
   // Set while the elements are tracked.
   const anchorRef = React.useRef<AnchorReturn | null>(null);
   const currentOptionsRef = React.useRef<typeof anchorOptions | null>(null);
@@ -184,8 +202,8 @@ export function useAnchor(
     const nextOptions: AnchorOptions = {
       ...anchorOptions,
       onPosition: handlePosition,
-      applyPosition:
-        applyPosition && ((position) => applyPositionRef.current?.(position)),
+      // Manual updates still read the live rect.
+      collisionBoundary,
     };
     currentOptionsRef.current = anchorOptions;
     isInEffectRef.current = true;
@@ -227,10 +245,9 @@ export function useAnchor(
 
 function getInitialSide({
   side = 'bottom',
-  direction,
-}: Pick<UseAnchorOptions, 'side' | 'direction'>): PhysicalSide {
+}: Pick<UseAnchorOptions, 'side'>): PhysicalSide {
   if (side === 'inline-start' || side === 'inline-end') {
-    return (side === 'inline-end') === (direction !== 'rtl') ? 'right' : 'left';
+    return side === 'inline-end' ? 'right' : 'left';
   }
   return side;
 }

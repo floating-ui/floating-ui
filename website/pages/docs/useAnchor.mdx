@@ -103,8 +103,9 @@ your own styles.
 ### applyPosition
 
 Same as [for `anchor()`](/docs/anchor#applyposition). Leave
-`initialStyles` out when you use it. A new function doesn't
-recompute the position.
+`initialStyles` out when you use it. Adding or removing the
+callback recomputes the position. Replacing one function with
+another doesn't.
 
 ### onPosition
 
@@ -150,6 +151,9 @@ function onPointerMove(event) {
 | `anchorHidden`    | Whether the anchor is scrolled out of view                    |
 | `arrowUncentered` | Whether the arrow can't point to the center of the anchor     |
 | `update`          | Repositions in a microtask, for changes that can't be tracked |
+
+Before the first position, logical sides assume left-to-right
+direction. Once the element mounts, its CSS direction applies.
 
 ## Arrow
 

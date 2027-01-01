@@ -176,7 +176,31 @@ describe.runIf(inBrowser)('layout', () => {
     expect(add).not.toHaveBeenCalled();
   });
 
-  test('lazyFlip keeps the placement it flipped to while it fits', () => {
+  test('switches between custom and default placement without doubling the offset', () => {
+    const arrow = document.createElement('div');
+    floating.append(arrow);
+    const options: AnchorOptions = {
+      arrow,
+      applyPosition({x, y}) {
+        floating.style.left = `${x}px`;
+        floating.style.top = `${y}px`;
+      },
+    };
+    start(options);
+    expect(floating.getBoundingClientRect()).toMatchObject({x: 220, y: 120});
+
+    setOptions({arrow});
+    expect(floating.dataset.side).toBe('bottom');
+    expect(arrow.style.left).not.toBe('');
+    expect(floating.getBoundingClientRect()).toMatchObject({x: 220, y: 120});
+
+    setOptions(options);
+    expect(floating.dataset.side).toBeUndefined();
+    expect(arrow.style.left).toBe('');
+    expect(floating.getBoundingClientRect()).toMatchObject({x: 220, y: 120});
+  });
+
+  test('keepPlacement keeps the placement it flipped to while it fits', () => {
     const onPosition = vi.fn();
     const getPlacement = () => {
       const {side, align} = onPosition.mock.lastCall![0];
@@ -185,7 +209,7 @@ describe.runIf(inBrowser)('layout', () => {
     const options: AnchorOptions = {
       onPosition,
       align: 'start',
-      lazyFlip: true,
+      keepPlacement: true,
       collisionBoundary: {x: 0, y: 0, width: 310, height: 200},
       collisionPadding: 0,
     };
@@ -214,8 +238,7 @@ describe.runIf(inBrowser)('layout', () => {
     update();
     expect(getPlacement()).toBe('top-center');
     floating.style.height = '20px';
-    setOptions({...options, align: 'center', lazyFlip: false});
-    update();
+    setOptions({...options, align: 'center', keepPlacement: false});
     expect(getPlacement()).toBe('bottom-center');
   });
 
@@ -371,13 +394,12 @@ describe.runIf(inBrowser)('layout', () => {
   test.each(['ltr', 'rtl'] as const)('resolves a logical side in %s', (dir) => {
     const side = dir === 'rtl' ? 'left' : 'right';
     floating.dir = dir;
-    start({side: 'inline-end'});
+    start({side: 'inline-end', keepPlacement: true});
     expect(floating.dataset.side).toBe(side);
 
-    stop!();
-    floating.dir = '';
-    start({side: 'inline-end', direction: dir});
-    expect(floating.dataset.side).toBe(side);
+    floating.dir = dir === 'rtl' ? 'ltr' : 'rtl';
+    update();
+    expect(floating.dataset.side).toBe(dir === 'rtl' ? 'right' : 'left');
   });
 
   test.runIf(inBrowser && 'currentCSSZoom' in document.body)(

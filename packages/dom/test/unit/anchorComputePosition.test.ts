@@ -190,6 +190,18 @@ describe('computePosition', () => {
       expect(compute('bottom', 'center', options).side).toBe('top');
     });
 
+    test('skips a positioned wrapper without a box', () => {
+      const container = appendContainer(
+        'position: absolute; left: 120px; top: 100px;',
+      );
+      const wrapper = document.createElement('div');
+      wrapper.style.cssText = 'display: contents; position: relative;';
+      container.append(wrapper);
+      wrapper.append(floating);
+      anchor.style.top = '200px';
+      expect(getGap()).toEqual({x: 0, y: 10});
+    });
+
     test('places the floating next to the anchor', () => {
       expect(compute('right', 'end', {sideOffset: 5})).toMatchObject({
         side: 'right',
@@ -491,6 +503,27 @@ describe('computePosition', () => {
         '290px',
       );
     });
+
+    test.each(['left', 'right'] as const)(
+      'keeps a sticky popup on the %s above the keyboard',
+      (side) => {
+        vi.stubGlobal(
+          'visualViewport',
+          Object.assign(new EventTarget(), {
+            width: document.documentElement.clientWidth,
+            height: 300,
+            offsetLeft: 0,
+            offsetTop: 0,
+            scale: 1,
+          }),
+        );
+        anchor.style.top = '460px';
+        expect(compute(side, 'center', {sticky: true})).toMatchObject({
+          side,
+          y: 255,
+        });
+      },
+    );
 
     test('stays in the visible area when sticky while a keyboard is open', () => {
       // The keyboard covers the bottom, and the page is panned 200px down.

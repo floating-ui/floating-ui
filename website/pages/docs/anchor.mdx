@@ -195,16 +195,19 @@ anchor(button, tooltip, {arrow: arrowElement, sideOffset: 8});
 | `collisionPadding`   | `5`                    | Space to keep from the edges of the boundary. A number, or an object with a number per side, where missing sides are `0` |
 | `collisionBoundary`  | `'clipping-ancestors'` | An element, an array of elements or a rect to stay inside                                                                |
 | `collisionAvoidance` | See below              | What to do when the floating element doesn't fit                                                                         |
-| `lazyFlip`           | `false`                | Keep the placement it flipped to while it fits, such as when filtering a list resizes it                                 |
+| `keepPlacement`      | `false`                | Keep the placement it flipped to while it fits, such as when filtering a list resizes it                                 |
 | `sticky`             | `false`                | Stay in view after the anchor scrolls out of view. It can cover the anchor when there isn't enough room                  |
-| `trackAnchor`        | `true`                 | Follow the anchor as it scrolls, resizes or moves. When `false`, only a window resize updates the position               |
+| `trackAnchor`        | `true`                 | Track scroll, layout shifts and resizes of both elements. When `false`, only viewport resizes trigger updates            |
 | `arrow`              |                        | An element inside the floating element                                                                                   |
 | `arrowPadding`       | `5`                    | Space to keep between the arrow and the corners                                                                          |
 | `positionMethod`     | `'absolute'`           | `'absolute'` or `'fixed'`                                                                                                |
-| `direction`          | From CSS               | The direction that `'inline-start'` and `'inline-end'` resolve to                                                        |
 | `getAnchorRect`      |                        | A function of `(reference, side)` that returns a rect to use instead of the anchor's                                     |
 | `applyPosition`      |                        | [Places the element](#applyposition) instead of the default styles and attributes                                        |
 | `onPosition`         |                        | Called with the [result](#onposition) after each update                                                                  |
+
+Logical sides and alignments use the floating element's CSS
+direction. If you portal it outside an RTL container, set
+`dir="rtl"` on the floating element or its portal container.
 
 ### collisionAvoidance
 
@@ -235,9 +238,9 @@ both.
 ### applyPosition
 
 Called with the [result](#onposition) to place the floating
-element yourself. `anchor(){:js}` then only sets `position` and
-the CSS variables, not `translate`, `inset`, `margin`, the
-attributes or the styles of the arrow:
+element yourself. `anchor(){:js}` still sets the CSS variables
+and the `position` of the floating element and arrow. You control
+the coordinates, margin and data attributes.
 
 ```js
 anchor(button, menu, {
@@ -247,6 +250,10 @@ anchor(button, menu, {
   },
 });
 ```
+
+Adding `applyPosition` clears the default placement styles and
+attributes. Removing it restores the defaults. Clean up any other
+styles you set yourself, such as `transform`.
 
 ### onPosition
 

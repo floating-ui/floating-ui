@@ -15,6 +15,7 @@ import {
 } from '@floating-ui/utils/dom';
 
 import {getScale} from '../platform/getScale';
+import {isRTL} from '../platform/isRTL';
 import {getCssDimensions} from '../utils/getCssDimensions';
 import {getCurrentCSSZoom} from '../utils/getCurrentCSSZoom';
 import {getViewportRect} from '../utils/getViewportRect';
@@ -77,6 +78,10 @@ function getAncestors(element: Element, position: string) {
     }
 
     const style = getComputedStyle(node);
+    if (style.display === 'contents') {
+      continue;
+    }
+
     if (
       isContainingBlock(style) ||
       (node === offsetParent &&
@@ -147,6 +152,7 @@ export function computePosition(
   reference: ReferenceElement,
   floating: HTMLElement,
   options: AnchorOptions = {},
+  rtl = isRTL(floating),
 ): PositionResult {
   const {
     side: sideOption = 'bottom',
@@ -164,7 +170,6 @@ export function computePosition(
     arrow,
     arrowPadding = 5,
     positionMethod = 'absolute',
-    direction,
     getAnchorRect,
   } = options;
 
@@ -182,12 +187,7 @@ export function computePosition(
   const dpr = win.devicePixelRatio || 1;
   const referenceElement = unwrapElement(reference) as Element | undefined;
   const isVirtual = referenceElement !== reference;
-  const layoutDirection = getComputedStyle(floating).direction;
-  const rtl = layoutDirection === 'rtl';
-  const initialSide = getPhysicalSide(
-    sideOption,
-    (direction || layoutDirection) === 'rtl',
-  );
+  const initialSide = getPhysicalSide(sideOption, rtl);
   const {container, clippers} = getAncestors(floating, positionMethod);
   const boundary: Array<Element | Rect> =
     !collisionBoundary || collisionBoundary === 'clipping-ancestors'
@@ -367,16 +367,13 @@ export function computePosition(
 
   function shift() {
     const {x, y} = position;
+    // A keyboard can hide either edge of a sticky popup. Popups that never
+    // flip, such as context menus, stay put during pinch zoom instead.
+    const overflow = getOverflow(sticky && flipsSide ? clip : shiftClip);
 
     (['x', 'y'] as const).forEach((shiftAxis) => {
       const [start, end, length] = AXES[shiftAxis];
       const isSideAxis = shiftAxis === sideAxis;
-      // An on-screen keyboard can pan the visible area away from the layout
-      // viewport's edge, which would hide a sticky popup. One that never flips,
-      // such as a context menu, stays put while pinch zooming instead.
-      const overflow = getOverflow(
-        sticky && flipsSide && isSideAxis ? clip : shiftClip,
-      );
       let coord = position[shiftAxis];
 
       if (isSideAxis ? crossShift : shiftsAlign) {

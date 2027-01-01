@@ -52,7 +52,8 @@ export interface CollisionAvoidance {
 
 export interface AnchorOptions {
   /**
-   * The side of the anchor to place the floating element on.
+   * The side of the anchor to place the floating element on. Logical
+   * sides use the floating element's CSS direction.
    * @default 'bottom'
    */
   side?: Side | undefined;
@@ -88,7 +89,7 @@ export interface AnchorOptions {
    * when filtering resizes it.
    * @default false
    */
-  lazyFlip?: boolean | undefined;
+  keepPlacement?: boolean | undefined;
   /**
    * Keep the floating element in view after its anchor scrolls out of view. It
    * can cover the anchor when there isn't enough room.
@@ -96,8 +97,8 @@ export interface AnchorOptions {
    */
   sticky?: boolean | undefined;
   /**
-   * Whether to follow the anchor as it scrolls, resizes or moves. When `false`,
-   * only resizing the window updates the position.
+   * Track scrolling, anchor movement and resizes of both elements. When
+   * `false`, only a viewport resize updates the position automatically.
    * @default true
    */
   trackAnchor?: boolean | undefined;
@@ -116,11 +117,6 @@ export interface AnchorOptions {
    */
   positionMethod?: Strategy | undefined;
   /**
-   * The direction that logical sides resolve to.
-   * @default the direction of the floating element
-   */
-  direction?: 'ltr' | 'rtl' | undefined;
-  /**
    * Replaces the anchor's rect for a side, in client coordinates. Can be used
    * to position against one line of an inline element that wraps.
    */
@@ -131,9 +127,8 @@ export interface AnchorOptions {
       ) => ClientRectObject | null | undefined)
     | undefined;
   /**
-   * Places the floating element and its arrow, instead of the `translate`,
-   * `inset`, `margin`, attributes and arrow styles that are set by default.
-   * The `position` and the CSS variables are still set.
+   * Place the floating element and arrow yourself. The CSS variables and
+   * both elements' `position` are still set.
    */
   applyPosition?: ((position: PositionResult) => void) | undefined;
   /**

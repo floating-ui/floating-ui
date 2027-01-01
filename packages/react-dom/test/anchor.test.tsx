@@ -74,6 +74,67 @@ test('uses the latest applyPosition without recomputing', async () => {
   expect(first).not.toHaveBeenCalled();
 });
 
+test('repositions when applyPosition is added or removed', async () => {
+  const reference = {
+    getBoundingClientRect: () => new DOMRect(200, 100, 80, 20),
+  };
+  const floating = document.body.appendChild(document.createElement('div'));
+  const applyPosition = vi.fn();
+  const {rerender, result} = renderHook(
+    (options: UseAnchorOptions) => useAnchor(reference, floating, options),
+    {initialProps: {}},
+  );
+  expect(floating.dataset.side).toBeDefined();
+  rerender({applyPosition});
+  expect(applyPosition).toHaveBeenCalledTimes(1);
+  expect(floating.dataset.side).toBeUndefined();
+  rerender({});
+  await act(async () => result.current.update());
+  expect(floating.dataset.side).toBeDefined();
+  expect(applyPosition).toHaveBeenCalledTimes(1);
+});
+
+test('compares the coordinates of mutable rects and class getters', () => {
+  const reference = {
+    getBoundingClientRect: () => new DOMRect(200, 100, 80, 20),
+  };
+  const floating = document.body.appendChild(document.createElement('div'));
+  const applyPosition = vi.fn();
+  const rect = new DOMRect(0, 0, 500, 400);
+  const {rerender} = renderHook<
+    UseAnchorReturn,
+    UseAnchorOptions['collisionBoundary']
+  >(
+    (collisionBoundary) =>
+      useAnchor(reference, floating, {collisionBoundary, applyPosition}),
+    {initialProps: rect},
+  );
+  applyPosition.mockClear();
+  rect.width = 300;
+  rerender(rect);
+  expect(applyPosition).toHaveBeenCalledTimes(1);
+
+  class Boundary {
+    get x() {
+      return 0;
+    }
+    get y() {
+      return 0;
+    }
+    get width() {
+      return rect.width;
+    }
+    get height() {
+      return 400;
+    }
+  }
+  rerender(new Boundary());
+  expect(applyPosition).toHaveBeenCalledTimes(1);
+  rect.width = 400;
+  rerender(new Boundary());
+  expect(applyPosition).toHaveBeenCalledTimes(2);
+});
+
 interface PopupProps {
   /** Replaces the anchor element. */
   reference?: VirtualElement | undefined;
@@ -170,7 +231,7 @@ function expectBelow(anchorId = 'anchor', popupId = 'popup') {
 test('returns the requested placement and the fixed styles at first', () => {
   const {result, rerender} = renderHook(
     (options: UseAnchorOptions) => useAnchor(null, null, options),
-    {initialProps: {side: 'inline-end', align: 'start', direction: 'rtl'}},
+    {initialProps: {side: 'inline-start', align: 'start'}},
   );
 
   expect(result.current).toMatchObject({

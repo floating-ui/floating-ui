@@ -1,3 +1,4 @@
+import {isRTL} from '../platform/isRTL';
 import type {ReferenceElement} from '../types';
 import {computePosition} from './computePosition';
 import {trackPosition} from './trackPosition';
@@ -14,7 +15,8 @@ export function anchor(
 ): AnchorReturn {
   const {style} = floating;
   let isStopped = false;
-  let lazyPosition: PositionResult | undefined;
+  let previous: PositionResult | undefined;
+  let previousRTL: boolean | undefined;
 
   function update() {
     if (isStopped) {
@@ -28,14 +30,17 @@ export function anchor(
       arrow.style.position = 'absolute';
     }
 
+    const rtl = isRTL(floating);
     const position = computePosition(
       reference,
       floating,
-      lazyPosition
-        ? {...options, side: lazyPosition.side, align: lazyPosition.align}
+      previous && previousRTL === rtl
+        ? {...options, side: previous.side, align: previous.align}
         : options,
+      rtl,
     );
-    lazyPosition = options.lazyFlip ? position : undefined;
+    previous = options.keepPlacement ? position : undefined;
+    previousRTL = rtl;
 
     if (options.applyPosition) {
       options.applyPosition(position);
@@ -60,10 +65,14 @@ export function anchor(
   const track = () =>
     trackPosition(reference, floating, update, options.trackAnchor);
 
-  if (!options.applyPosition) {
+  function setDefaultStyles() {
     // Undoes the browser's own placement of popovers and dialogs too.
     style.inset = '0 auto auto 0';
     style.margin = '0';
+  }
+
+  if (!options.applyPosition) {
+    setDefaultStyles();
   }
 
   // Styles that use them are measured before their first values are known. The
@@ -77,9 +86,29 @@ export function anchor(
   return {
     update,
     setOptions(nextOptions) {
-      const {trackAnchor = true, side, align} = options;
-      if (side !== nextOptions.side || align !== nextOptions.align) {
-        lazyPosition = undefined;
+      if (isStopped) {
+        return;
+      }
+      const {trackAnchor = true, side, align, arrow, applyPosition} = options;
+      if (
+        !nextOptions.keepPlacement ||
+        side !== nextOptions.side ||
+        align !== nextOptions.align
+      ) {
+        previous = undefined;
+      }
+      // Hand placement over without adding the old translation to the new insets.
+      if (applyPosition && !nextOptions.applyPosition) {
+        setDefaultStyles();
+      } else if (!applyPosition && nextOptions.applyPosition) {
+        style.translate = style.inset = style.margin = '';
+        floating.removeAttribute('data-side');
+        floating.removeAttribute('data-align');
+        floating.removeAttribute('data-anchor-hidden');
+        if (arrow) {
+          const arrowStyle = (arrow as HTMLElement).style;
+          arrowStyle.left = arrowStyle.top = '';
+        }
       }
       options = nextOptions;
       update();
