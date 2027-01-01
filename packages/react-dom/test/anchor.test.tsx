@@ -94,6 +94,77 @@ test('repositions when applyPosition is added or removed', async () => {
   expect(applyPosition).toHaveBeenCalledTimes(1);
 });
 
+test('hands off default placement even when tracking restarts', () => {
+  const first = {getBoundingClientRect: () => new DOMRect(200, 100, 80, 20)};
+  const second = {getBoundingClientRect: () => new DOMRect(100, 50, 80, 20)};
+  const floating = document.body.appendChild(document.createElement('div'));
+  const arrow = floating.appendChild(document.createElement('div'));
+  const {rerender} = renderHook(
+    (reference) =>
+      useAnchor(reference, floating, {
+        arrow,
+        applyPosition:
+          reference === first
+            ? undefined
+            : ({x, y}) => {
+                floating.style.left = x + 'px';
+                floating.style.top = y + 'px';
+              },
+      }),
+    {initialProps: first},
+  );
+  expect(floating.dataset.side).toBeDefined();
+  rerender(second);
+  expect(floating.style.translate).toBe('');
+  expect(floating.dataset.side).toBeUndefined();
+  expect(arrow.style.left).toBe('');
+});
+
+test.runIf(inBrowser)(
+  'manual updates use the latest equal boundary',
+  async () => {
+    const reference = {
+      getBoundingClientRect: () => new DOMRect(200, 100, 80, 20),
+    };
+    const floating = document.body.appendChild(document.createElement('div'));
+    floating.style.height = '40px';
+    const {rerender, result} = renderHook(
+      (collisionBoundary) =>
+        useAnchor(reference, floating, {collisionBoundary, trackAnchor: false}),
+      {initialProps: new DOMRect(0, 0, 320, 300)},
+    );
+    const replacement = new DOMRect(0, 0, 320, 300);
+    rerender(replacement);
+    expect(result.current.side).toBe('bottom');
+    replacement.height = 140;
+    await act(async () => result.current.update());
+    expect(result.current.side).toBe('top');
+  },
+);
+
+test('compares collision padding defined by prototype getters', () => {
+  const reference = {
+    getBoundingClientRect: () => new DOMRect(200, 100, 80, 20),
+  };
+  const floating = document.body.appendChild(document.createElement('div'));
+  const applyPosition = vi.fn();
+  let value = 5;
+  class Padding {
+    get left() {
+      return value;
+    }
+  }
+  const {rerender} = renderHook(
+    (collisionPadding) =>
+      useAnchor(reference, floating, {collisionPadding, applyPosition}),
+    {initialProps: new Padding()},
+  );
+  applyPosition.mockClear();
+  value = 10;
+  rerender(new Padding());
+  expect(applyPosition).toHaveBeenCalledTimes(1);
+});
+
 test('compares the coordinates of mutable rects and class getters', () => {
   const reference = {
     getBoundingClientRect: () => new DOMRect(200, 100, 80, 20),

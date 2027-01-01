@@ -200,6 +200,65 @@ describe.runIf(inBrowser)('layout', () => {
     expect(floating.getBoundingClientRect()).toMatchObject({x: 220, y: 120});
   });
 
+  test('retries placements after the anchor width changes the popup size', () => {
+    reference.style.cssText =
+      'position: absolute; left: 75px; top: 185px; width: 175px; height: 30px';
+    floating.style.cssText =
+      'width: max-content; min-width: var(--anchor-width); max-width: var(--available-width); max-height: var(--available-height); overflow: auto';
+    floating.innerHTML = '<div style="width: 90px; height: 170px"></div>';
+    start({
+      side: 'left',
+      align: 'start',
+      collisionBoundary: new DOMRect(0, 0, 400, 300),
+      collisionAvoidance: {fallbackAxisSide: 'end'},
+      trackAnchor: false,
+    });
+
+    expect(floating.dataset.side).toBe('top');
+    expect(floating.getBoundingClientRect()).toMatchObject({x: 75, y: 15});
+  });
+
+  test('a sticky popup keeps the same side after sizing to the boundary', () => {
+    reference.style.cssText =
+      'position: absolute; left: 130px; top: 150px; width: 80px; height: 30px';
+    floating.style.cssText =
+      'width: 90px; height: 400px; max-height: var(--available-height)';
+    start({
+      sticky: true,
+      collisionBoundary: new DOMRect(0, 0, 400, 300),
+      collisionAvoidance: {fallbackAxisSide: 'end'},
+    });
+    expect(floating.dataset.side).toBe('right');
+    update();
+    expect(floating.dataset.side).toBe('right');
+  });
+
+  test('sticky keeps the popup in view with alignment shifts disabled', () => {
+    reference.style.top = '-200px';
+    start({sticky: true, collisionAvoidance: {align: 'none'}});
+    expect(floating.getBoundingClientRect().y).toBe(5);
+  });
+
+  test('sizes around the center when only the side can shift', () => {
+    reference.style.left = '10px';
+    reference.style.width = '80px';
+    floating.style.cssText = 'width: 200px; max-width: var(--available-width)';
+    start({collisionAvoidance: {align: 'none', side: 'shift'}});
+    expect(floating.getBoundingClientRect()).toMatchObject({x: 5, width: 90});
+  });
+
+  test('keepPlacement drops a flip when the collision policy changes', () => {
+    const options: AnchorOptions = {
+      keepPlacement: true,
+      collisionBoundary: new DOMRect(0, 0, 310, 150),
+    };
+    start(options);
+    expect(floating.dataset.side).toBe('top');
+    reference.style.top = '10px';
+    setOptions({...options, collisionAvoidance: {side: 'none'}});
+    expect(floating.dataset.side).toBe('bottom');
+  });
+
   test('keepPlacement keeps the placement it flipped to while it fits', () => {
     const onPosition = vi.fn();
     const getPlacement = () => {

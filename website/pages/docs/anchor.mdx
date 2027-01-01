@@ -20,6 +20,10 @@ lower-level API, which you extend with middleware and custom
 platforms. You can use both in the same app: they share the code
 that tracks the elements.
 
+This API requires [browser support](/docs/misc#browser-support)
+for CSS `translate` and `inset`. For older browsers, use
+[`computePosition`](/docs/computePosition).
+
 ## Usage
 
 Call `anchor(){:js}` when the floating element is on the page and

@@ -91,22 +91,20 @@ export function useAnchor(
   options: UseAnchorOptions = {},
 ): UseAnchorReturn {
   const {enabled = true, onPosition, ...anchorOptions} = options;
-  const {applyPosition, collisionBoundary} = anchorOptions;
+  const {applyPosition, collisionBoundary, collisionPadding} = anchorOptions;
   const isActive = !!(enabled && reference && floating);
 
   // `null` until the first position.
   const [rendered, setRendered] = React.useState<Rendered | null>(null);
   const renderedRef = React.useRef(rendered);
 
-  const onPositionRef = React.useRef(onPosition);
-  const applyPositionRef = React.useRef(applyPosition);
+  const optionsRef = React.useRef(options);
   useInsertionEffect(() => {
-    onPositionRef.current = onPosition;
-    applyPositionRef.current = applyPosition;
+    optionsRef.current = options;
   });
   // Compare whether custom placement is enabled, independently of callback identity.
   const apply = React.useCallback((position: PositionResult) => {
-    applyPositionRef.current?.(position);
+    optionsRef.current.applyPosition?.(position);
   }, []);
   anchorOptions.applyPosition = applyPosition && apply;
 
@@ -119,6 +117,11 @@ export function useAnchor(
   ) {
     const {x, y, width, height} = collisionBoundary;
     anchorOptions.collisionBoundary = {x, y, width, height};
+  }
+
+  if (typeof collisionPadding === 'object') {
+    const {top, right, bottom, left} = collisionPadding;
+    anchorOptions.collisionPadding = {top, right, bottom, left};
   }
 
   // Set while the elements are tracked.
@@ -153,7 +156,7 @@ export function useAnchor(
 
     // The render can position again, or stop tracking.
     if (!isRepeated && positionRef.current === position) {
-      onPositionRef.current?.(position);
+      optionsRef.current.onPosition?.(position);
     }
   }
 
@@ -173,7 +176,7 @@ export function useAnchor(
         // be visible, so it stays.
         if (!enabled && floating) {
           floating.style.position = 'fixed';
-          if (!applyPositionRef.current) {
+          if (!currentOptionsRef.current?.applyPosition) {
             floating.style.translate = '';
           }
         }
@@ -202,8 +205,13 @@ export function useAnchor(
     const nextOptions: AnchorOptions = {
       ...anchorOptions,
       onPosition: handlePosition,
-      // Manual updates still read the live rect.
-      collisionBoundary,
+      // Equal replacements skip setOptions, but updates need the live values.
+      get collisionBoundary() {
+        return optionsRef.current.collisionBoundary;
+      },
+      get collisionPadding() {
+        return optionsRef.current.collisionPadding;
+      },
     };
     currentOptionsRef.current = anchorOptions;
     isInEffectRef.current = true;

@@ -179,8 +179,8 @@ export function computePosition(
   // does.
   const flipsAlign = avoidAlign === 'flip' && !shiftsSide;
   const shiftsAlign = avoidAlign !== 'none';
-  const canShift = shiftsAlign || shiftsSide;
-  const crossShift = canShift && (sticky || shiftsSide);
+  const crossShift = sticky || shiftsSide;
+  const canShift = shiftsAlign || crossShift;
 
   const html = getDocumentElement(floating);
   const win = getWindow(floating);
@@ -346,8 +346,9 @@ export function computePosition(
       // Give flip one extra pixel on every edge to let capped popups flip, and
       // another on the opposite edge to favor the requested side when the iOS
       // keyboard centers the input in the viewport. Once the popup has been
-      // sized in this pass, accept its new cap.
-      if (isFlip && !isSized) {
+      // sized in this pass, accept its new cap. Sticky popups can use the
+      // whole boundary on either side, so their cap doesn't depend on the side.
+      if (isFlip && (!isSized || sticky)) {
         padding += initialSide === OPPOSITE[edge] ? 2 : 1;
       }
       const value =
@@ -471,6 +472,18 @@ export function computePosition(
       return false;
     }
 
+    // Keep the resized placement if it fits. Otherwise retry the requested
+    // placement before scoring the alternatives at the new size.
+    if (
+      isSized &&
+      candidateIndex === 0 &&
+      (side !== initialSide || align !== initialAlign)
+    ) {
+      side = initialSide;
+      align = initialAlign;
+      return true;
+    }
+
     // Prefer a placement that fits on its side, then the one that overflows the
     // least, with a bias to the vertical sides, as reading directions favor
     // greater width. The first one wins a tie.
@@ -517,7 +530,7 @@ export function computePosition(
       const [start, end, length] = AXES[sizeAxis];
       const current = dimensions[length];
       const available = current - overflow[start] - overflow[end];
-      if (sizeAxis === axis && !canShift && align === 'center') {
+      if (sizeAxis === axis && !shiftsAlign && align === 'center') {
         return current - 2 * Math.max(overflow[start], overflow[end]);
       }
       if (sizeAxis === axis ? shiftsAlign : crossShift) {
@@ -612,6 +625,9 @@ export function computePosition(
     }
     if (size() && restarts < MAX_RESTARTS) {
       measure();
+      // Placements scored for the old dimensions may no longer fit.
+      candidateIndex = 0;
+      bestFit = bestOverflow = undefined;
       place();
       continue;
     }

@@ -4,6 +4,10 @@ import {computePosition} from './computePosition';
 import {trackPosition} from './trackPosition';
 import type {AnchorOptions, AnchorReturn, PositionResult} from './types';
 
+// stop() leaves the default styles on the element. Remember which arrow to
+// clear if a new instance takes over with custom placement.
+const defaultArrows = new WeakMap<HTMLElement, HTMLElement | null>();
+
 /**
  * Positions the floating element next to its anchor, and keeps it there until
  * it's stopped.
@@ -65,15 +69,29 @@ export function anchor(
   const track = () =>
     trackPosition(reference, floating, update, options.trackAnchor);
 
-  function setDefaultStyles() {
-    // Undoes the browser's own placement of popovers and dialogs too.
-    style.inset = '0 auto auto 0';
-    style.margin = '0';
+  function syncPlacement(initial = false) {
+    const arrow = defaultArrows.get(floating);
+    if (!options.applyPosition) {
+      // Undoes the browser's own placement of popovers and dialogs too.
+      if (initial || arrow === undefined) {
+        style.inset = '0 auto auto 0';
+        style.margin = '0';
+      }
+      defaultArrows.set(floating, (options.arrow as HTMLElement) || null);
+    } else if (arrow !== undefined) {
+      // Don't add the old translation to the new insets.
+      style.translate = style.inset = style.margin = '';
+      floating.removeAttribute('data-side');
+      floating.removeAttribute('data-align');
+      floating.removeAttribute('data-anchor-hidden');
+      if (arrow) {
+        arrow.style.left = arrow.style.top = '';
+      }
+      defaultArrows.delete(floating);
+    }
   }
 
-  if (!options.applyPosition) {
-    setDefaultStyles();
-  }
+  syncPlacement(true);
 
   // Styles that use them are measured before their first values are known. The
   // ones from an earlier call could pick the wrong side.
@@ -89,28 +107,20 @@ export function anchor(
       if (isStopped) {
         return;
       }
-      const {trackAnchor = true, side, align, arrow, applyPosition} = options;
+      const {trackAnchor = true, side, align, collisionAvoidance} = options;
+      const next = nextOptions.collisionAvoidance;
       if (
         !nextOptions.keepPlacement ||
         side !== nextOptions.side ||
-        align !== nextOptions.align
+        align !== nextOptions.align ||
+        collisionAvoidance?.side !== next?.side ||
+        collisionAvoidance?.align !== next?.align ||
+        collisionAvoidance?.fallbackAxisSide !== next?.fallbackAxisSide
       ) {
         previous = undefined;
       }
-      // Hand placement over without adding the old translation to the new insets.
-      if (applyPosition && !nextOptions.applyPosition) {
-        setDefaultStyles();
-      } else if (!applyPosition && nextOptions.applyPosition) {
-        style.translate = style.inset = style.margin = '';
-        floating.removeAttribute('data-side');
-        floating.removeAttribute('data-align');
-        floating.removeAttribute('data-anchor-hidden');
-        if (arrow) {
-          const arrowStyle = (arrow as HTMLElement).style;
-          arrowStyle.left = arrowStyle.top = '';
-        }
-      }
       options = nextOptions;
+      syncPlacement();
       update();
 
       if (!isStopped && trackAnchor !== (options.trackAnchor ?? true)) {
