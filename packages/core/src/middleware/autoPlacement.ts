@@ -142,7 +142,8 @@ export const autoPlacement = (
             // Aligned placements should not check their opposite crossAxis
             // side.
             .slice(0, getAlignment(d.placement) ? 2 : 3)
-            .every((v) => v <= 0),
+            // As in flip(), an exact fit can overflow by a rounding error at scale.
+            .every((v) => v < 1e-4),
         ) || placementsSortedByMostSpace[0]
       ).placement;
     }

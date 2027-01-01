@@ -24,6 +24,44 @@ test('checks remaining placements after consecutive duplicates', async () => {
   expect(placement).toBe('bottom');
 });
 
+test.each([
+  {scale: 1, x: 260, expected: 'top'},
+  {scale: 1.1, x: 260, expected: 'top'},
+  {scale: 1.1, x: 260.125, expected: 'left'},
+])(
+  'chooses $expected for a reference at x=$x with scale $scale',
+  async ({scale, x, expected}) => {
+    const {placement} = await computePosition(
+      {},
+      {},
+      {
+        middleware: [autoPlacement()],
+        platform: {
+          getElementRects: () => ({
+            reference: {x, y: 400, width: 20, height: 20},
+            floating: {x: 0, y: 0, width: 100, height: 40},
+          }),
+          getDimensions: () => ({width: 100, height: 40}),
+          getClippingRect: () => ({
+            x: 0,
+            y: 0,
+            width: 320 * scale,
+            height: 520 * scale,
+          }),
+          convertOffsetParentRelativeRectToViewportRelativeRect: ({rect}) => ({
+            x: rect.x * scale,
+            y: rect.y * scale,
+            width: rect.width * scale,
+            height: rect.height * scale,
+          }),
+        },
+      },
+    );
+
+    expect(placement).toBe(expected);
+  },
+);
+
 test('base placement', () => {
   expect(
     getPlacementList(null, false, [
