@@ -1,0 +1,274 @@
+<PageCard>
+
+# anchor
+
+Positions a tooltip, popover, menu or select next to its anchor
+and keeps it there, with options instead of middleware.
+
+```js
+import {anchor} from '@floating-ui/dom/anchor';
+```
+
+</PageCard>
+
+Start here for tooltips, popovers, menus and selects. Flipping,
+shifting, sizing and arrows are built in.
+
+Use [`computePosition`](/docs/computePosition) when you need
+positioning logic that the options don't cover. It's the
+lower-level API, which you extend with middleware and custom
+platforms. You can use both in the same app: they share the code
+that tracks the elements.
+
+This API requires [browser support](/docs/misc#browser-support)
+for CSS `translate` and `inset`. For older browsers, use
+[`computePosition`](/docs/computePosition).
+
+## Usage
+
+Call `anchor(){:js}` when the floating element is on the page and
+visible. It positions the element before it returns:
+
+```js
+const {stop} = anchor(button, tooltip);
+```
+
+Call `stop(){:js}` when you hide the floating element:
+
+```js
+stop();
+```
+
+With options:
+
+```js
+const {stop} = anchor(button, menu, {
+  side: 'bottom',
+  align: 'start',
+  sideOffset: 8,
+});
+```
+
+### update
+
+The floating element follows its anchor by itself. Call
+`update(){:js}` when a [virtual element](/docs/virtual-elements)
+moves, such as one at the cursor:
+
+```js
+let x = 0;
+let y = 0;
+const cursor = {getBoundingClientRect: () => new DOMRect(x, y)};
+const {update} = anchor(cursor, tooltip);
+
+window.addEventListener('pointermove', (event) => {
+  x = event.clientX;
+  y = event.clientY;
+  update();
+});
+```
+
+### setOptions
+
+Replaces the options without restarting tracking. Pass all of
+them, as the ones you leave out go back to their defaults:
+
+```js
+const {setOptions} = anchor(button, menu, {side: 'bottom'});
+
+setOptions({side: 'top', align: 'start', sideOffset: 8});
+```
+
+## Styling
+
+`anchor(){:js}` sets `position`, `inset`, `margin` and
+`translate` on the floating element. `transform` is free for your
+own animations.
+
+Don't transition `translate`, or the floating element slides in
+from the corner of the page and lags behind when scrolling. Both
+`transition: all` and Tailwind's `transition` and
+`transition-transform` include it, so list the properties
+instead, such as `transition: transform 0.2s, opacity 0.2s`.
+
+These attributes are set on the floating element:
+
+| Attribute            | Value                                  |
+| -------------------- | -------------------------------------- |
+| `data-side`          | `top`, `right`, `bottom` or `left`     |
+| `data-align`         | `start`, `center` or `end`             |
+| `data-anchor-hidden` | Present when the anchor is out of view |
+
+And these CSS variables:
+
+| Variable                                     | Value                                 |
+| -------------------------------------------- | ------------------------------------- |
+| `--available-width`<br/>`--available-height` | Space before the edge of the boundary |
+| `--anchor-width`<br/>`--anchor-height`       | Size of the anchor                    |
+| `--transform-origin`                         | The point that faces the anchor       |
+
+```css
+.menu {
+  box-sizing: border-box;
+  /* Otherwise, a narrow container can wrap the text. */
+  width: max-content;
+  max-width: var(--available-width);
+  min-width: var(--anchor-width);
+  max-height: var(--available-height);
+  overflow: auto;
+  transform-origin: var(--transform-origin);
+}
+
+.menu[data-anchor-hidden] {
+  visibility: hidden;
+}
+```
+
+`stop(){:js}` leaves the styles and attributes on the element.
+
+### Large popups
+
+The variables are inherited, so an update also recalculates the
+styles of everything inside the floating element. That's only
+noticeable with thousands of elements. If nothing inside reads a
+variable, you can turn its inheritance off:
+
+```css
+@property --available-height {
+  syntax: '*';
+  inherits: false;
+}
+```
+
+This applies to the whole page, including to other libraries that
+use the same name.
+
+## Dropdown menu
+
+Let a long menu scroll when it's taller than the available space:
+
+```js
+const {stop} = anchor(button, menu, {
+  align: 'start',
+  sideOffset: 4,
+});
+```
+
+```css
+.menu {
+  box-sizing: border-box;
+  max-height: var(--available-height);
+  overflow-y: auto;
+}
+```
+
+## Arrow
+
+Pass an element inside the floating element. `anchor(){:js}`
+moves it along the edge, and your CSS places it on the edge.
+`overflow` on the floating element would clip it, so let an
+element inside scroll instead:
+
+```js
+anchor(button, tooltip, {arrow: arrowElement, sideOffset: 8});
+```
+
+```css
+[data-side='top'] > .arrow {
+  bottom: -4px;
+}
+[data-side='bottom'] > .arrow {
+  top: -4px;
+}
+[data-side='left'] > .arrow {
+  right: -4px;
+}
+[data-side='right'] > .arrow {
+  left: -4px;
+}
+```
+
+## Options
+
+| Option               | Default                | Description                                                                                                              |
+| -------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `side`               | `'bottom'`             | `'top'`, `'right'`, `'bottom'`, `'left'`, `'inline-start'` or `'inline-end'`                                             |
+| `align`              | `'center'`             | `'start'`, `'center'` or `'end'`                                                                                         |
+| `sideOffset`         | `0`                    | Distance from the anchor. A number, or a function of `{side, align, anchor, floating}`                                   |
+| `alignOffset`        | `0`                    | Distance along the alignment axis. Same types as `sideOffset`                                                            |
+| `collisionPadding`   | `5`                    | Space to keep from the edges of the boundary. A number, or an object with a number per side, where missing sides are `0` |
+| `collisionBoundary`  | `'clipping-ancestors'` | An element, an array of elements or a rect to stay inside                                                                |
+| `collisionAvoidance` | See below              | What to do when the floating element doesn't fit                                                                         |
+| `keepPlacement`      | `false`                | Keep the placement it flipped to while it fits, such as when filtering a list resizes it                                 |
+| `sticky`             | `false`                | Stay in view after the anchor scrolls out of view. It can cover the anchor when there isn't enough room                  |
+| `trackAnchor`        | `true`                 | Track scroll, layout shifts and resizes of both elements. When `false`, only viewport resizes trigger updates            |
+| `arrow`              |                        | An element inside the floating element                                                                                   |
+| `arrowPadding`       | `5`                    | Space to keep between the arrow and the corners                                                                          |
+| `positionMethod`     | `'absolute'`           | `'absolute'` or `'fixed'`                                                                                                |
+| `getAnchorRect`      |                        | A function of `(reference, side)` that returns a rect to use instead of the anchor's                                     |
+| `applyPosition`      |                        | [Places the element](#applyposition) instead of the default styles and attributes                                        |
+| `onPosition`         |                        | Called with the [result](#onposition) after each update                                                                  |
+
+Logical sides and alignments use the floating element's CSS
+direction. If you portal it outside an RTL container, set
+`dir="rtl"` on the floating element or its portal container.
+
+### collisionAvoidance
+
+```js
+anchor(button, menu, {
+  collisionAvoidance: {
+    side: 'flip', // or 'shift', 'none'
+    align: 'flip', // or 'shift', 'none'
+    fallbackAxisSide: 'none', // or 'start', 'end'
+  },
+});
+```
+
+- `side`: use the opposite side, move over the anchor, or keep
+  the side.
+- `align`: swap `start` and `end`, move into view, or do nothing.
+  `'flip'` works like `'shift'` when `side` is `'shift'`.
+- `fallbackAxisSide`: which perpendicular side to try first when
+  neither the side nor its opposite fits. `'none'` tries neither,
+  which suits menus and selects. `'end'` can help a popover
+  that's too tall to fit above or below. Only used when `side` is
+  `'flip'`.
+
+`side` and `align` work separately. With only `side: 'none'`, the
+alignment still flips, so pass `align: 'none'` as well to keep
+both.
+
+### applyPosition
+
+Called with the [result](#onposition) to place the floating
+element yourself. `anchor(){:js}` still sets the CSS variables
+and the `position` of the floating element and arrow. You control
+the coordinates, margin and data attributes.
+
+```js
+anchor(button, menu, {
+  applyPosition({x, y}) {
+    menu.style.left = `${x}px`;
+    menu.style.top = `${y}px`;
+  },
+});
+```
+
+Adding `applyPosition` clears the default placement styles and
+attributes. Removing it restores the defaults. Clean up any other
+styles you set yourself, such as `transform`.
+
+### onPosition
+
+Called after each update, including the first one, before
+`anchor(){:js}` returns:
+
+| Property           | Description                                               |
+| ------------------ | --------------------------------------------------------- |
+| `x`, `y`           | The `translate` of the floating element                   |
+| `width`, `height`  | The size of the floating element                          |
+| `side`, `align`    | The placement after avoiding collisions                   |
+| `anchorHidden`     | Whether the anchor is out of view                         |
+| `arrowX`, `arrowY` | The position of the arrow. Only one is set                |
+| `arrowUncentered`  | Whether the arrow can't point to the center of the anchor |

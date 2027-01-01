@@ -1,3 +1,5 @@
+import type {ClientRectObject} from './index';
+
 type OverflowAncestors = Array<Element | Window | VisualViewport>;
 
 // Checks both realms: an <iframe>'s nodes are instances of its own globals,
@@ -236,4 +238,216 @@ export function getFrameElement(win: Window): Element | null {
   return win.parent && Object.getPrototypeOf(win.parent)
     ? win.frameElement
     : null;
+}
+
+export function getRectKey({left, top, width, height}: ClientRectObject) {
+  return [left, top, width, height].join();
+}
+
+interface TrackElementsOptions {
+  ancestorScroll?: boolean | undefined;
+  ancestorResize?: boolean | undefined;
+  elementResize?: boolean | undefined;
+  layoutShift?: boolean | undefined;
+  animationFrame?: boolean | undefined;
+}
+
+/**
+ * Calls `update` whenever either element may have moved or resized. Shared by
+ * `autoUpdate` and `trackPosition`.
+ */
+export function trackElements(
+  reference: Element | null | undefined,
+  floating: Element | null | undefined,
+  ancestors: Set<EventTarget>,
+  update: () => void,
+  {
+    ancestorScroll = true,
+    ancestorResize = true,
+    elementResize = typeof ResizeObserver === 'function',
+    layoutShift = typeof IntersectionObserver === 'function',
+    animationFrame,
+  }: TrackElementsOptions = {},
+): () => void {
+  const moveWindow = reference && layoutShift && getWindow(reference);
+  let resizeObserver: ResizeObserver | null = null;
+  let io: IntersectionObserver | null = null;
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let reobserveFrame = 0;
+  let stopped = false;
+  // Kept across resizes of the reference, so that a clipped reference doesn't
+  // have to find its visible ratio again.
+  let lastThreshold = 1;
+
+  function run() {
+    // Another instance's update can call the cleanup function while an event or
+    // observer entry for this one is already queued.
+    stopped || update();
+  }
+
+  function disconnectMove() {
+    clearTimeout(timeoutId);
+    io?.disconnect();
+  }
+
+  // https://samthor.au/2021/observing-dom/
+  function observeMove(threshold = 1) {
+    if (!reference || !layoutShift || stopped) {
+      return;
+    }
+
+    const root = getDocumentElement(reference);
+    const rect = reference.getBoundingClientRect();
+    const {left, top, width, height} = rect;
+
+    // Keep the current observer while the reference is empty. It can still detect
+    // the reference getting a size in ways that don't resize its content box,
+    // such as from padding.
+    if (!width || !height) {
+      return;
+    }
+
+    lastThreshold = threshold;
+    disconnectMove();
+
+    let isFirstUpdate = true;
+    const options = {
+      rootMargin: [
+        top,
+        root.clientWidth - left - width,
+        root.clientHeight - top - height,
+        left,
+      ]
+        .map((inset) => `${-Math.floor(inset)}px`)
+        .join(' '),
+      // Older Chrome versions can report a ratio slightly above 1, which the
+      // constructor rejects.
+      threshold: Math.min(threshold, 1),
+    };
+    const handleObserve = ([
+      {intersectionRatio},
+    ]: IntersectionObserverEntry[]) => {
+      // The entry is a snapshot, so the reference may have moved since the
+      // intersection was computed. The ratio can't be trusted in that case.
+      // Any entry after the first means it was clipped or revealed in place.
+      if (
+        !isFirstUpdate ||
+        getRectKey(rect) !== getRectKey(reference.getBoundingClientRect())
+      ) {
+        refresh();
+      } else if (!intersectionRatio) {
+        // If the reference is clipped in place, the ratio is 0. Throttle to
+        // prevent an infinite loop.
+        lastThreshold = 1e-7;
+        timeoutId = setTimeout(() => refresh(lastThreshold), 1000);
+      } else if (intersectionRatio !== threshold) {
+        // The layout may have changed since the last update, even if the
+        // reference didn't move, so finding the visible ratio also updates.
+        refresh(intersectionRatio);
+      }
+      isFirstUpdate = false;
+    };
+
+    // Older browsers don't support a `document` as the root and will throw an
+    // error.
+    try {
+      io = new IntersectionObserver(handleObserve, {
+        ...options,
+        // Handle <iframe>s
+        root: root.ownerDocument,
+      });
+    } catch (_e) {
+      io = new IntersectionObserver(handleObserve, options);
+    }
+
+    io.observe(reference);
+  }
+
+  // Observes the area the update starts from, so that movement caused by the
+  // update itself is detected.
+  function refresh(threshold?: number) {
+    // `observeMove` keeps the pending retry if the reference is now empty.
+    clearTimeout(timeoutId);
+    observeMove(threshold);
+    run();
+  }
+
+  // The window is one of the ancestors, so its other listener already updates
+  // unless `ancestorResize` is disabled.
+  function handleResize() {
+    ancestorResize ? observeMove() : refresh();
+  }
+
+  ancestors.forEach((ancestor) => {
+    ancestorScroll && ancestor.addEventListener('scroll', update);
+    ancestorResize && ancestor.addEventListener('resize', update);
+  });
+  moveWindow && moveWindow.addEventListener('resize', handleResize);
+
+  observeMove();
+
+  if (elementResize) {
+    let extraPass = false;
+    let floatingSize: string | undefined;
+
+    resizeObserver = new ResizeObserver((entries) => {
+      let changed = false;
+      let referenceResized = false;
+
+      entries.forEach(({target, contentRect}) => {
+        if (target !== floating) {
+          changed = referenceResized = true;
+          return;
+        }
+
+        // Observing the floating element again delivers its current size, which
+        // only needs an update if it changed in the meantime. Read it only for
+        // this entry: test mocks often omit `contentRect` on others.
+        const size = `${contentRect.width},${contentRect.height}`;
+        // Keep one extra pass after the reference resizes (including the
+        // initial observation): styles applied after positioning, such as
+        // placement-dependent padding or transitions, can depend on it.
+        changed = changed || extraPass || size !== floatingSize;
+        extraPass = false;
+        floatingSize = size;
+      });
+
+      if (!changed) {
+        return;
+      }
+
+      // Observe the reference's new area before the update can move it.
+      referenceResized && observeMove(lastThreshold);
+      extraPass = referenceResized;
+
+      if (floating) {
+        // The update can resize the floating element (e.g. via the `size`
+        // middleware). A resize inside the delivery that caused it is reported
+        // as a "ResizeObserver loop", so stop observing it until the next frame.
+        // https://github.com/floating-ui/floating-ui/issues/1740
+        resizeObserver?.unobserve(floating);
+        cancelAnimationFrame(reobserveFrame);
+        reobserveFrame = requestAnimationFrame(() => {
+          resizeObserver?.observe(floating);
+        });
+      }
+
+      run();
+    });
+
+    reference && !animationFrame && resizeObserver.observe(reference);
+    floating && resizeObserver.observe(floating);
+  }
+
+  return () => {
+    stopped = true;
+    ancestors.forEach((ancestor) => {
+      ancestorScroll && ancestor.removeEventListener('scroll', update);
+      ancestorResize && ancestor.removeEventListener('resize', update);
+    });
+    moveWindow && moveWindow.removeEventListener('resize', handleResize);
+    disconnectMove();
+    resizeObserver?.disconnect();
+    resizeObserver = null;
+  };
 }

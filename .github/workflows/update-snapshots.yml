@@ -3,7 +3,7 @@ on: [workflow_dispatch]
 
 jobs:
   functional-tests:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Playwright 1.50 does not support ubuntu26.04-x64 yet
     steps:
       - uses: actions/checkout@v4
 

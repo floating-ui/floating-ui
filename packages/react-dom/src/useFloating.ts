@@ -12,19 +12,7 @@ import type {
   UseFloatingReturn,
 } from './types';
 import {deepEqual} from './utils/deepEqual';
-
-const SafeReact = {...React} as typeof React;
-
-// React <19 warns about layout effects on the server.
-const useLayoutEffect =
-  typeof document === 'undefined' ? () => {} : React.useLayoutEffect;
-
-// Insertion effects run before any layout effect in the commit, including
-// children's, so they never read the previous render's value. React <18 has
-// none, so write during render instead: a render that suspends can briefly
-// publish uncommitted values, but the next render overwrites them.
-const useInsertionEffect =
-  SafeReact.useInsertionEffect || ((fn: () => void) => fn());
+import {useInsertionEffect, useLayoutEffect} from './utils/effects';
 
 interface Instance<RT extends ReferenceType> {
   options: UseFloatingOptions;

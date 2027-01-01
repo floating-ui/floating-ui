@@ -8,6 +8,11 @@ export default defineRollupConfig({
       path: './src/index.ts',
       globalVariableName: 'FloatingUIDOM',
     },
+    {
+      name: 'dom.anchor',
+      path: './src/anchor/index.ts',
+      globalVariableName: 'FloatingUIDOMAnchor',
+    },
   ],
   globals: {
     '@floating-ui/core': 'FloatingUICore',

@@ -19,19 +19,29 @@
       "types": "./dist/floating-ui.dom.d.ts",
       "module": "./dist/floating-ui.dom.esm.js",
       "default": "./dist/floating-ui.dom.umd.js"
+    },
+    "./anchor": {
+      "import": {
+        "types": "./dist/floating-ui.dom.anchor.d.mts",
+        "default": "./dist/floating-ui.dom.anchor.mjs"
+      },
+      "types": "./dist/floating-ui.dom.anchor.d.ts",
+      "module": "./dist/floating-ui.dom.anchor.esm.js",
+      "default": "./dist/floating-ui.dom.anchor.umd.js"
     }
   },
   "sideEffects": false,
   "files": [
-    "dist"
+    "dist",
+    "anchor"
   ],
   "scripts": {
     "lint": "eslint .",
     "format": "prettier --ignore-path ../../.gitignore --write .",
-    "clean": "rimraf dist out-tsc test-results",
+    "clean": "rimraf dist out-tsc test-results anchor",
     "dev": "vite",
     "build": "rollup -c",
-    "build:api": "build-api --tsc tsconfig.lib.json",
+    "build:api": "build-api --tsc tsconfig.lib.json --aec api-extractor.json --aec api-extractor.anchor.json",
     "test": "vitest run",
     "test:watch": "vitest watch",
     "test:browser": "TEST_ENV=browser vitest --browser",

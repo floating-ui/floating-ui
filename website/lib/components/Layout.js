@@ -270,6 +270,14 @@ const nav = [
     icon: TutorialIcon,
   },
   {
+    url: '/docs/anchor',
+    title: 'anchor',
+  },
+  {
+    url: '/docs/useAnchor',
+    title: 'useAnchor',
+  },
+  {
     url: '/docs/computePosition',
     title: 'computePosition',
     icon: ComputePositionIcon,

@@ -11,6 +11,7 @@ import {
   useLocation,
 } from 'react-router-dom';
 
+import {Anchor} from './spec/Anchor';
 import {Arrow} from './spec/Arrow';
 import {AutoPlacement} from './spec/AutoPlacement';
 import {AutoUpdate, AutoUpdateRootResize} from './spec/AutoUpdate';
@@ -71,6 +72,7 @@ const ROUTES = [
   {path: 'viewport-boundary', component: ViewportBoundary},
   {path: 'zoom', component: Zoom},
   {path: 'scaled-root', component: ScaledRoot},
+  {path: 'anchor', component: Anchor},
 ];
 
 function App() {
