@@ -4,6 +4,18 @@ function isElement(value: any) {
   return value.nodeType === 1 && !!value.getBoundingClientRect;
 }
 
+// A `DOMRect` (e.g. a `boundary` from `getBoundingClientRect()`) exposes its
+// geometry through prototype getters, so it has no own enumerable keys for
+// the comparison below to see.
+function isRect(value: any) {
+  return (
+    typeof value.x === 'number' &&
+    typeof value.y === 'number' &&
+    typeof value.width === 'number' &&
+    typeof value.height === 'number'
+  );
+}
+
 // Fork of `fast-deep-equal` that only does the comparisons we need, compares
 // functions by source, and compares elements by identity: React stores cyclic
 // fibers on them, so they can't be traversed.
@@ -26,6 +38,14 @@ export function deepEqual(a: any, b: any): boolean {
 
   // An empty array and an empty object have the same keys.
   if ((Array.isArray(a) || Array.isArray(b)) && a.length !== b.length) {
+    return false;
+  }
+
+  if (
+    isRect(a) &&
+    isRect(b) &&
+    (a.x !== b.x || a.y !== b.y || a.width !== b.width || a.height !== b.height)
+  ) {
     return false;
   }
 

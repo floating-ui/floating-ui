@@ -17,6 +17,17 @@ test('detects switching a shift boundary between a DOMRect and an element', () =
   expect(deepEqual(element, rect)).toBe(false);
 });
 
+test('detects a changed DOMRect boundary', () => {
+  const previous = shift({boundary: new DOMRect(0, 0, 500, 300)});
+  const same = shift({boundary: new DOMRect(0, 0, 500, 300)});
+  const resized = shift({boundary: new DOMRect(0, 0, 400, 300)});
+  const moved = shift({boundary: new DOMRect(10, 0, 500, 300)});
+
+  expect(deepEqual(previous, same)).toBe(true);
+  expect(deepEqual(previous, resized)).toBe(false);
+  expect(deepEqual(previous, moved)).toBe(false);
+});
+
 test('a matching inherited property cannot hide a change in own keys', () => {
   const previous = {constructor: Object};
   const next = {value: 2};
