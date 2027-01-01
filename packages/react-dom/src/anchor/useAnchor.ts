@@ -66,6 +66,18 @@ type Rendered = Pick<
   'side' | 'align' | 'anchorHidden' | 'arrowUncentered'
 >;
 
+// They never change, so React doesn't overwrite the values that positioning
+// sets.
+const INITIAL_STYLES = {
+  // In view, so that focusing it before its first position doesn't scroll.
+  position: 'fixed',
+  inset: '0 auto auto 0',
+  margin: 0,
+  // For server rendering.
+  '--available-width': '100vw',
+  '--available-height': '100vh',
+} as React.CSSProperties;
+
 /**
  * Positions a floating element next to its anchor and keeps it there, without
  * rendering when only its coordinates change.
@@ -79,15 +91,10 @@ export function useAnchor(
   options: UseAnchorOptions = {},
 ): UseAnchorReturn {
   const {enabled = true, onPosition, applyPosition, ...anchorOptions} = options;
-  const {positionMethod = 'absolute'} = anchorOptions;
   const isActive = !!(enabled && reference && floating);
 
-  const [rendered, setRendered] = React.useState<Rendered>(() => ({
-    side: getInitialSide(anchorOptions),
-    align: anchorOptions.align || 'center',
-    anchorHidden: false,
-    arrowUncentered: false,
-  }));
+  // `null` until the first position.
+  const [rendered, setRendered] = React.useState<Rendered | null>(null);
   const renderedRef = React.useRef(rendered);
 
   const onPositionRef = React.useRef(onPosition);
@@ -137,11 +144,21 @@ export function useAnchor(
       // Reset while it's closed: an effect of the render that opens it runs
       // before the new position renders, and could close it again.
       isInEffectRef.current = true;
-      render({
-        ...renderedRef.current,
-        anchorHidden: false,
-        arrowUncentered: false,
-      });
+      if (renderedRef.current) {
+        render({
+          ...renderedRef.current,
+          anchorHidden: false,
+          arrowUncentered: false,
+        });
+        // Old coordinates could overflow the page when it opens again, which
+        // makes mobile browsers zoom out.
+        if (floating) {
+          floating.style.position = 'fixed';
+          if (!applyPositionRef.current) {
+            floating.style.translate = '';
+          }
+        }
+      }
       isInEffectRef.current = false;
       return;
     }
@@ -184,23 +201,26 @@ export function useAnchor(
     queueMicrotask(() => anchorRef.current?.update());
   }, []);
 
-  const initialStyles = React.useMemo(
-    () =>
-      ({
-        position: positionMethod,
-        inset: '0 auto auto 0',
-        margin: 0,
-        // For server rendering. They never change, so React doesn't overwrite
-        // the values that positioning sets.
-        '--available-width': '100vw',
-        '--available-height': '100vh',
-      }) as React.CSSProperties,
-    [positionMethod],
-  );
+  const {
+    side,
+    align,
+    anchorHidden = false,
+    arrowUncentered = false,
+  }: Partial<Rendered> = rendered || {
+    side: getInitialSide(anchorOptions),
+    align: anchorOptions.align || 'center',
+  };
 
   return React.useMemo(
-    () => ({...rendered, initialStyles, update}),
-    [rendered, initialStyles, update],
+    () => ({
+      side: side!,
+      align: align!,
+      anchorHidden,
+      arrowUncentered,
+      initialStyles: INITIAL_STYLES,
+      update,
+    }),
+    [side, align, anchorHidden, arrowUncentered, update],
   );
 }
 

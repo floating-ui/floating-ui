@@ -1,7 +1,7 @@
 import type {ReferenceElement} from '../types';
 import {computePosition} from './computePosition';
 import {trackPosition} from './trackPosition';
-import type {AnchorOptions, AnchorReturn} from './types';
+import type {AnchorOptions, AnchorReturn, PositionResult} from './types';
 
 /**
  * Positions the floating element next to its anchor, and keeps it there until
@@ -14,6 +14,7 @@ export function anchor(
 ): AnchorReturn {
   const {style} = floating;
   let isStopped = false;
+  let lazyPosition: PositionResult | undefined;
 
   function update() {
     if (isStopped) {
@@ -27,7 +28,14 @@ export function anchor(
       arrow.style.position = 'absolute';
     }
 
-    const position = computePosition(reference, floating, options);
+    const position = computePosition(
+      reference,
+      floating,
+      lazyPosition
+        ? {...options, side: lazyPosition.side, align: lazyPosition.align}
+        : options,
+    );
+    lazyPosition = options.lazyFlip ? position : undefined;
 
     if (options.applyPosition) {
       options.applyPosition(position);
@@ -69,7 +77,10 @@ export function anchor(
   return {
     update,
     setOptions(nextOptions) {
-      const {trackAnchor = true} = options;
+      const {trackAnchor = true, side, align} = options;
+      if (side !== nextOptions.side || align !== nextOptions.align) {
+        lazyPosition = undefined;
+      }
       options = nextOptions;
       update();
 

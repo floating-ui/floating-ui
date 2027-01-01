@@ -83,6 +83,13 @@ export interface AnchorOptions {
   collisionPadding?: Padding | undefined;
   collisionAvoidance?: CollisionAvoidance | undefined;
   /**
+   * Keep the side and alignment it flipped to for as long as they fit, rather
+   * than going back once the requested ones do. Prevents a popup from jumping
+   * when filtering resizes it.
+   * @default false
+   */
+  lazyFlip?: boolean | undefined;
+  /**
    * Keep the floating element in view after its anchor scrolls out of view. It
    * can cover the anchor when there isn't enough room.
    * @default false

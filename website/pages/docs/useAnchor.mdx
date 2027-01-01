@@ -69,13 +69,14 @@ You need it when:
 - The floating element is open in server-rendered HTML.
 - It stays mounted and is hidden with `visibility` or `opacity`.
   Without the styles it takes up space until it first opens.
+- It contains an element with [`autoFocus`](#focus).
 
 ### Focus
 
 React focuses elements with `autoFocus` before the floating
-element is in position, which can scroll the page. Focus them
-yourself with `element.focus({preventScroll: true}){:js}`
-instead.
+element is in position, which can scroll the page. Use
+`initialStyles`, which keep it in view until then, or focus them
+yourself with `element.focus({preventScroll: true}){:js}`.
 
 ## Options
 

@@ -176,6 +176,49 @@ describe.runIf(inBrowser)('layout', () => {
     expect(add).not.toHaveBeenCalled();
   });
 
+  test('lazyFlip keeps the placement it flipped to while it fits', () => {
+    const onPosition = vi.fn();
+    const getPlacement = () => {
+      const {side, align} = onPosition.mock.lastCall![0];
+      return `${side}-${align}`;
+    };
+    const options: AnchorOptions = {
+      onPosition,
+      align: 'start',
+      lazyFlip: true,
+      collisionBoundary: {x: 0, y: 0, width: 310, height: 200},
+      collisionPadding: 0,
+    };
+    // Only fits above, and aligned to the end.
+    floating.style.width = '150px';
+    floating.style.height = '90px';
+    start(options);
+    expect(getPlacement()).toBe('top-end');
+
+    floating.style.width = '20px';
+    floating.style.height = '20px';
+    update();
+    expect(getPlacement()).toBe('top-end');
+
+    // No longer fits above.
+    reference.style.top = '10px';
+    update();
+    expect(getPlacement()).toBe('bottom-end');
+
+    // A new request starts over.
+    reference.style.top = '100px';
+    setOptions({...options, align: 'center'});
+    expect(getPlacement()).toBe('bottom-center');
+
+    floating.style.height = '90px';
+    update();
+    expect(getPlacement()).toBe('top-center');
+    floating.style.height = '20px';
+    setOptions({...options, align: 'center', lazyFlip: false});
+    update();
+    expect(getPlacement()).toBe('bottom-center');
+  });
+
   test('starting again ignores the space it had before', () => {
     floating.style.cssText =
       'width: 60px; overflow: auto; max-height: var(--available-height);';

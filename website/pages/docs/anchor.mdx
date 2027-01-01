@@ -195,6 +195,7 @@ anchor(button, tooltip, {arrow: arrowElement, sideOffset: 8});
 | `collisionPadding`   | `5`                    | Space to keep from the edges of the boundary. A number, or an object with a number per side, where missing sides are `0` |
 | `collisionBoundary`  | `'clipping-ancestors'` | An element, an array of elements or a rect to stay inside                                                                |
 | `collisionAvoidance` | See below              | What to do when the floating element doesn't fit                                                                         |
+| `lazyFlip`           | `false`                | Keep the placement it flipped to while it fits, such as when filtering a list resizes it                                 |
 | `sticky`             | `false`                | Stay in view after the anchor scrolls out of view. It can cover the anchor when there isn't enough room                  |
 | `trackAnchor`        | `true`                 | Follow the anchor as it scrolls, resizes or moves. When `false`, only a window resize updates the position               |
 | `arrow`              |                        | An element inside the floating element                                                                                   |

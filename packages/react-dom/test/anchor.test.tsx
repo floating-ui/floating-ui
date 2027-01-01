@@ -180,7 +180,7 @@ test('returns the requested placement and the fixed styles at first', () => {
     arrowUncentered: false,
   });
   expect(result.current.initialStyles).toEqual({
-    position: 'absolute',
+    position: 'fixed',
     inset: '0 auto auto 0',
     margin: 0,
     '--available-width': '100vw',
@@ -189,6 +189,7 @@ test('returns the requested placement and the fixed styles at first', () => {
 
   const {update, initialStyles} = result.current;
   rerender({side: 'top'});
+  expect(result.current.side).toBe('top');
   expect(result.current.update).toBe(update);
   expect(result.current.initialStyles).toBe(initialStyles);
 });
@@ -203,7 +204,7 @@ test('renders on the server and hydrates without a mismatch', async () => {
   // React 18 warns about layout effects as there's a `document` here.
   error.mockClear();
   expect(popup.dataset.renderedSide).toBe('top');
-  expect(popup.style.position).toBe('absolute');
+  expect(popup.style.position).toBe('fixed');
   expect(popup.style.getPropertyValue('--available-height')).toBe('100vh');
 
   let root: ReturnType<typeof hydrateRoot>;
@@ -679,6 +680,27 @@ describe.skipIf(!inBrowser)('in a browser', () => {
     rerender(open(200));
     expect($('anchor').getBoundingClientRect().top).toBe(200);
     expectBelow();
+  });
+
+  test('a kept popup returns to the origin of the viewport when it closes', async () => {
+    const {rerender} = render(<Popup />);
+    await nextFrames(3);
+    expect($('popup').style.position).toBe('absolute');
+
+    rerender(<Popup options={{enabled: false}} />);
+    expect($('popup').style.position).toBe('fixed');
+    expect($('popup').getBoundingClientRect()).toMatchObject({x: 0, y: 0});
+
+    rerender(<Popup />);
+    expect($('popup').style.position).toBe('absolute');
+    expectBelow();
+  });
+
+  test("leaves an element that it hasn't positioned alone", () => {
+    const floating = document.createElement('div');
+    const reference = document.createElement('div');
+    renderHook(() => useAnchor(reference, floating, {enabled: false}));
+    expect(floating.style.cssText).toBe('');
   });
 
   test('a kept popup is measured without the space it had before', async () => {
