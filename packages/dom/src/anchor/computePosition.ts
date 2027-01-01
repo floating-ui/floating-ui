@@ -401,11 +401,13 @@ export function computePosition(
         } else {
           after = distance;
         }
-        const limit = anchor[shiftAxis] - dimensions[length] + before;
-        coord =
-          coord < limit
-            ? limit
-            : Math.min(coord, anchor[shiftAxis] + anchor[length] + after);
+        // The offsets can already place it further away.
+        const placed = position[shiftAxis];
+        coord = clamp(
+          Math.min(anchor[shiftAxis] - dimensions[length] + before, placed),
+          coord,
+          Math.max(anchor[shiftAxis] + anchor[length] + after, placed),
+        );
       }
 
       position[shiftAxis] = coord;

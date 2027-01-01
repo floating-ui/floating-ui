@@ -518,6 +518,31 @@ describe('computePosition', () => {
       ).toBe(5);
     });
 
+    test.each([
+      ['start', 212],
+      ['end', 88],
+    ] as const)(
+      'keeps an offset past the edge of its anchor (%s)',
+      (align, x) => {
+        anchor.style.left = '200px';
+        anchor.style.width = '0';
+        floating.style.width = '100px';
+
+        expect(compute('top', align, {alignOffset: 12}).x).toBe(x);
+      },
+    );
+
+    test("a large collisionPadding doesn't move it while it fits", () => {
+      const arrow = document.createElement('div');
+      arrow.style.cssText = 'width: 10px; height: 10px;';
+      floating.append(arrow);
+      anchor.style.top = '200px';
+
+      expect(
+        compute('right', 'center', {arrow, collisionPadding: 40}),
+      ).toMatchObject({y: 190, arrowUncentered: false});
+    });
+
     test('leaves with its anchor unless it is sticky', () => {
       anchor.style.left = '-200px';
 
