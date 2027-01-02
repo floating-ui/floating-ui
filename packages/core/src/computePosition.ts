@@ -1,3 +1,4 @@
+import type {ElementRects, Rect} from '@floating-ui/utils';
 import {computeCoordsFromPlacement} from './computeCoordsFromPlacement';
 import {detectOverflow} from './detectOverflow';
 import type {
@@ -9,6 +10,15 @@ import type {
 
 // Maximum number of resets that can occur before bailing to avoid infinite reset loops.
 const MAX_RESET_COUNT = 50;
+
+function copyRect({x, y, width, height}: Rect): Rect {
+  return {x, y, width, height};
+}
+
+// Custom platforms can reuse their rectangle objects across measurements.
+function copyRects({reference, floating}: ElementRects): ElementRects {
+  return {reference: copyRect(reference), floating: copyRect(floating)};
+}
 
 /**
  * Computes the `x` and `y` coordinates that will place the floating element
@@ -34,7 +44,9 @@ export const computePosition: ComputePosition = async (
   ) as Platform & {detectOverflow: typeof detectOverflow};
   const rtl = await platform.isRTL?.(floating);
 
-  let rects = await platform.getElementRects({reference, floating, strategy});
+  let rects = copyRects(
+    await platform.getElementRects({reference, floating, strategy}),
+  );
   let {x, y} = computeCoordsFromPlacement(rects, placement, rtl);
   let statefulPlacement = placement;
   let resetCount = 0;
@@ -84,10 +96,11 @@ export const computePosition: ComputePosition = async (
         }
 
         if (reset.rects) {
-          rects =
+          rects = copyRects(
             reset.rects === true
               ? await platform.getElementRects({reference, floating, strategy})
-              : reset.rects;
+              : reset.rects,
+          );
         }
 
         ({x, y} = computeCoordsFromPlacement(rects, statefulPlacement, rtl));
